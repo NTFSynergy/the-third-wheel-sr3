@@ -631,7 +631,8 @@ static void DrawHeader(const MenuPicture& logo)
         L.draw->AddImage(logo.texture, ImVec2(end - w, y - h / 2), ImVec2(end, y + h / 2));
         room -= w + 14 * S;
     }
-    Text(g_small, x, 30 * S, DIM, "THE THIRD WHEEL", room);
+    Text(g_small, x, 30 * S, DIM,
+         MOD_STAGE[0] ? "THE THIRD WHEEL  " MOD_VERSION : "THE THIRD WHEEL", room);
 
     const std::string title = Upper(SECTION_NAMES[L.section]);
     float size = g_heading->FontSize;

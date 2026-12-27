@@ -1,6 +1,7 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
 #include <intrin.h>
+#include <string.h>
 #include <atomic>
 #include "MinHook.h"
 #include "timers.h"
@@ -10,11 +11,32 @@ void Log(const char* fmt, ...); // main.cpp
 static const unsigned BASE = 0x00400000;
 
 // The game has four on-screen timers. Activities, diversions and mission scripts share
-// them: they set the time, and most of them watch it reach zero.
+// them, but there are three ways to notice that time is up:
+//  1. Insurance Fraud, Heli Assault, streaking and missions watch the timer itself.
+//  2. Trail Blazing, Mayhem and Snatch keep a deadline in a "game clock" and copy the
+//     time left to the screen on every tick.
+//  3. Professor Genki keeps a deadline in a "stamp" and sets the screen once.
+// Freezing means: skip the timer's update, and push the deadlines along with time.
 static const unsigned TIMERS_RVA = 0x056BDBD8 - BASE;
 static const unsigned NOW_RVA    = 0x05EFD630 - BASE; // game time in ms
-static const unsigned SET_RVA    = 0x007EA000 - BASE; // hud_timer_start(ms, counts down)
-static const unsigned UPDATE_RVA = 0x007EC300 - BASE; // hud_timer_update
+static const unsigned NOW2_RVA   = 0x05EFD634 - BASE; // the same for clocks of kind 1
+static const unsigned STAMP_NOW_RVA = 0x04729004 - BASE; // the same for stamps
+
+static const unsigned SET_RVA             = 0x007EA000 - BASE; // hud_timer_start(ms, counts down)
+static const unsigned UPDATE_RVA          = 0x007EC300 - BASE; // hud_timer_update
+static const unsigned CLOCK_LEFT_RVA      = 0x0086AE40 - BASE; // game_clock_remaining
+static const unsigned CLOCK_EXPIRED_RVA   = 0x0086AEE0 - BASE; // game_clock_expired
+static const unsigned STAMP_LEFT_RVA      = 0x00DA23F0 - BASE; // stamp_remaining
+static const unsigned STAMP_EXPIRED_RVA   = 0x00DA23C0 - BASE; // stamp_expired
+static const unsigned SCRIPT_SET_RVA      = 0x00A4E830 - BASE; // hud_timer_set for mission scripts
+static const unsigned LUA_GETTOP_RVA      = 0x00E02050 - BASE;
+static const unsigned LUA_TYPE_RVA        = 0x00E02240 - BASE;
+static const unsigned LUA_TOLSTRING_RVA   = 0x00E02410 - BASE;
+
+// Mission timers whose callback fails the mission. Others may mean "hold out".
+static const char* const FAILING_CALLBACKS[] = {
+    "get_to_rimjobs_cb", "m22_statue_times_up_cb", "dlc3_m02_time_up_cb",
+};
 
 struct HudTimer {
     unsigned char unknown0[0x24];
@@ -27,19 +49,111 @@ struct HudTimer {
 };
 static_assert(sizeof(HudTimer) == 0x40, "timer size");
 
+struct GameClock {
+    unsigned      deadline;    // 0 = not started
+    unsigned      pausedLeft;  // not 0 while paused
+    unsigned char kind;        // which time it follows
+};
+
 static unsigned char*    g_base = nullptr;
 static std::atomic<bool> g_freeze(false), g_suspended(false);
 
-// Who set each timer, by the code that did. That tells what running out means.
-enum class Owner { Nobody, Activity, Survival, Script };
-static Owner    g_owner[4] = {};
-static unsigned g_setFrom[4] = {};
+static bool Frozen() { return g_freeze && !g_suspended; }
+static unsigned Time(unsigned rva) { return *(const unsigned*)(g_base + rva); }
 
-static Owner OwnerOf(unsigned from)
+static unsigned FileAddress(const void* p)
 {
-    if (from >= 0x007ECA40 && from < 0x007ECBF0) return Owner::Script;   // hud_timer_set in Lua
-    if (from >= 0x00935000 && from < 0x0093A000) return Owner::Survival; // zero = wave survived
-    return Owner::Activity;
+    return (unsigned)((const unsigned char*)p - g_base) + BASE;
+}
+
+// ---- Deadlines ----
+
+// Time since the last call for the same thing. Longer gaps mean it was not in use.
+static const unsigned LONGEST_GAP = 1000;
+
+// The clock behind each on-screen timer, recognised because the game shows exactly
+// the time left that it just read from the clock.
+struct Held { GameClock* clock; unsigned last; };
+static Held       g_held[4] = {};
+static GameClock* g_lastClock = nullptr;
+static unsigned   g_lastLeft = 0;
+
+static void HoldClock(GameClock* c)
+{
+    for (Held& h : g_held) {
+        if (h.clock != c) continue;
+        const unsigned now = Time(c->kind ? NOW2_RVA : NOW_RVA), passed = now - h.last;
+        h.last = now;
+        if (passed > LONGEST_GAP) { h.clock = nullptr; continue; } // shown again if still in use
+        if (Frozen() && !c->pausedLeft && c->deadline > now - passed) c->deadline += passed;
+        return;
+    }
+}
+
+typedef unsigned (__fastcall *ClockFn)(GameClock*);
+static ClockFn g_originalClockLeft = nullptr, g_originalClockExpired = nullptr;
+
+static unsigned __fastcall ClockLeftDetour(GameClock* c)
+{
+    HoldClock(c);
+    g_lastClock = c;
+    return g_lastLeft = g_originalClockLeft(c);
+}
+
+static unsigned __fastcall ClockExpiredDetour(GameClock* c)
+{
+    HoldClock(c);
+    return g_originalClockExpired(c);
+}
+
+// Stamps are used all over the game, so only the ones read by Genki's update count.
+static const unsigned GENKI_UPDATE = 0x00650790, GENKI_UPDATE_END = 0x00650D00;
+static const int STAMP_WRAP = 1800000000;
+
+static void HoldStamp(int* stamp, const void* from)
+{
+    const unsigned address = FileAddress(from);
+    if (address < GENKI_UPDATE || address >= GENKI_UPDATE_END) return;
+    static int* held = nullptr;
+    static int  last = 0;
+    const int now = (int)Time(STAMP_NOW_RVA), passed = now - last;
+    const bool same = held == stamp && passed >= 0 && passed <= (int)LONGEST_GAP;
+    if (held != stamp) Log("genki clock %p, %d ms left", stamp, *stamp - now);
+    held = stamp;
+    last = now;
+    if (!same || !Frozen() || *stamp <= now - passed) return;
+    *stamp += passed;
+    if (*stamp > STAMP_WRAP) *stamp -= STAMP_WRAP;
+}
+
+typedef int (__fastcall *StampFn)(int*);
+static StampFn g_originalStampLeft = nullptr, g_originalStampExpired = nullptr;
+
+static int __fastcall StampLeftDetour(int* stamp)
+{
+    HoldStamp(stamp, _ReturnAddress());
+    return g_originalStampLeft(stamp);
+}
+
+static int __fastcall StampExpiredDetour(int* stamp)
+{
+    HoldStamp(stamp, _ReturnAddress());
+    return g_originalStampExpired(stamp);
+}
+
+// ---- On-screen timers ----
+
+// What it means when a timer runs out.
+enum class Zero { Unknown, Fail, Survived };
+static Zero     g_zero[4] = {};
+static unsigned g_setFrom[4] = {};
+static bool     g_scriptFails = false; // the script function below is running
+
+static Zero MeaningOf(unsigned from)
+{
+    if (from >= 0x007ECA40 && from < 0x007ECBF0) return g_scriptFails ? Zero::Fail : Zero::Unknown;
+    if (from >= 0x00935000 && from < 0x0093A000) return Zero::Survived; // survival diversion
+    return Zero::Fail;
 }
 
 static int IndexOf(const HudTimer* t)
@@ -50,22 +164,31 @@ static int IndexOf(const HudTimer* t)
 
 typedef void (__fastcall *SetFn)(HudTimer*, void*, unsigned ms, unsigned countsDown);
 typedef void (__fastcall *UpdateFn)(HudTimer*);
+typedef int  (__cdecl *ScriptFn)(void* lua);
 static SetFn    g_originalSet = nullptr;
 static UpdateFn g_originalUpdate = nullptr;
+static ScriptFn g_originalScriptSet = nullptr;
 
-// Both are thiscall; fastcall with an unused second argument matches that.
+// Thiscall; fastcall with an unused second argument matches that.
 static void __fastcall SetDetour(HudTimer* t, void* unused, unsigned ms, unsigned countsDown)
 {
-    const unsigned from = (unsigned)((unsigned char*)_ReturnAddress() - g_base) + BASE;
+    const unsigned from = FileAddress(_ReturnAddress());
     const int i = IndexOf(t);
     if (i >= 0) {
-        g_owner[i] = OwnerOf(from);
+        g_zero[i] = MeaningOf(from);
         if (g_setFrom[i] != from) { // some set it again on every tick
             g_setFrom[i] = from;
-            Log("timer %d: %u ms, counts %s, set from 0x%08X (%s)", i, ms,
-                (countsDown & 0xFF) ? "down" : "up", from,
-                g_owner[i] == Owner::Script ? "script" : g_owner[i] == Owner::Survival ? "survival" : "activity");
+            Log("timer %d: %u ms, counts %s, set from 0x%08X, zero means %s", i, ms,
+                (countsDown & 0xFF) ? "down" : "up", from, g_zero[i] == Zero::Fail ? "failed"
+                : g_zero[i] == Zero::Survived ? "survived" : "unknown");
         }
+        if (g_zero[i] == Zero::Fail && ms && g_lastClock && ms == g_lastLeft) {
+            if (g_held[i].clock != g_lastClock) Log("timer %d follows clock %p", i, g_lastClock);
+            const unsigned now = Time(g_lastClock->kind ? NOW2_RVA : NOW_RVA);
+            g_held[i].clock = g_lastClock;
+            g_held[i].last = now;
+        }
+        g_lastClock = nullptr;
     }
     g_originalSet(t, unused, ms, countsDown);
 }
@@ -73,12 +196,31 @@ static void __fastcall SetDetour(HudTimer* t, void* unused, unsigned ms, unsigne
 static void __fastcall UpdateDetour(HudTimer* t)
 {
     const int i = IndexOf(t);
-    if (g_freeze && !g_suspended && i >= 0 && g_owner[i] == Owner::Activity
-        && t->countsDown && t->ms && !t->paused) {
-        t->last = *(const unsigned*)(g_base + NOW_RVA); // no jump when it goes on
+    if (Frozen() && i >= 0 && g_zero[i] == Zero::Fail && t->countsDown && t->ms && !t->paused) {
+        t->last = Time(NOW_RVA); // no jump when it goes on
         return;
     }
     g_originalUpdate(t);
+}
+
+// hud_timer_set(index, ms, callback, sync) in a mission script.
+static int __cdecl ScriptSetDetour(void* lua)
+{
+    typedef int (__cdecl *TopFn)(void*);
+    typedef int (__cdecl *TypeFn)(void*, int);
+    typedef const char* (__cdecl *StringFn)(void*, int, size_t*);
+    const int count = ((TopFn)(g_base + LUA_GETTOP_RVA))(lua), callback = 2 - count;
+    const char* name = "";
+    if (count >= 3 && ((TypeFn)(g_base + LUA_TYPE_RVA))(lua, callback) == 4) // a string
+        name = ((StringFn)(g_base + LUA_TOLSTRING_RVA))(lua, callback, nullptr);
+    if (!name) name = "";
+    g_scriptFails = false;
+    for (const char* known : FAILING_CALLBACKS)
+        if (strcmp(name, known) == 0) g_scriptFails = true;
+    Log("mission timer, callback \"%.60s\"", name);
+    const int results = g_originalScriptSet(lua);
+    g_scriptFails = false;
+    return results;
 }
 
 void FreezeTimers(bool on)
@@ -102,4 +244,9 @@ void StartTimerHooks(unsigned char* exeBase)
     g_base = exeBase;
     Hook("timer set", SET_RVA, (void*)&SetDetour, (void**)&g_originalSet);
     Hook("timer update", UPDATE_RVA, (void*)&UpdateDetour, (void**)&g_originalUpdate);
+    Hook("clock left", CLOCK_LEFT_RVA, (void*)&ClockLeftDetour, (void**)&g_originalClockLeft);
+    Hook("clock expired", CLOCK_EXPIRED_RVA, (void*)&ClockExpiredDetour, (void**)&g_originalClockExpired);
+    Hook("stamp left", STAMP_LEFT_RVA, (void*)&StampLeftDetour, (void**)&g_originalStampLeft);
+    Hook("stamp expired", STAMP_EXPIRED_RVA, (void*)&StampExpiredDetour, (void**)&g_originalStampExpired);
+    Hook("mission timer", SCRIPT_SET_RVA, (void*)&ScriptSetDetour, (void**)&g_originalScriptSet);
 }

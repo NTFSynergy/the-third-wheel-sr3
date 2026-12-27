@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
-project(TheThirdWheel VERSION 0.9.0 LANGUAGES CXX C)
+# Shown in the menu header and the log. Empty for a release.
+set(MOD_STAGE " test 2")
+project(TheThirdWheel VERSION 0.10.0 LANGUAGES CXX C)
 
 include(FetchContent)
 FetchContent_Declare(minhook
@@ -38,5 +40,6 @@ add_library(TheThirdWheel SHARED
 target_include_directories(TheThirdWheel PRIVATE
     ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
 target_link_libraries(TheThirdWheel PRIVATE minhook user32 d3d11 dxgi d3dcompiler dinput8 dxguid)
-target_compile_definitions(TheThirdWheel PRIVATE MOD_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(TheThirdWheel PRIVATE MOD_VERSION="${PROJECT_VERSION}${MOD_STAGE}"
+    MOD_STAGE="${MOD_STAGE}")
 set_target_properties(TheThirdWheel PROPERTIES SUFFIX ".asi")

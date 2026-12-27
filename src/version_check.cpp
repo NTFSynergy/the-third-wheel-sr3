@@ -21,6 +21,12 @@ static const Probe PROBES[] = {
     { 0x006FA475, STORE_AL, 0x048FE775 }, // co-op
     { 0x006FA420, SET_ESI,  0x048FE83C }, // first cheat's off function
     { 0x007EC356, SET_ECX,  0x05AF0AC8 }, // timer update: finished callbacks
+    { 0x0086AE4F, CALL,     0x0087AA60 }, // game clock, time left
+    { 0x0086AD91, LOAD_EAX, 0x05EFD634 }, // second game time
+    { 0x0060620F, CALL,     0x00DA23C0 }, // stamp expired
+    { 0x00606DFE, CALL,     0x00DA23F0 }, // stamp, time left
+    { 0x00DA2310, LOAD_EAX, 0x04729004 }, // time for stamps
+    { 0x00A4E83A, CALL,     0x00E02050 }, // hud_timer_set in scripts
     { 0x007ECAA8, CALL,     0x007EA000 }, // set timer
     { 0x006081E0, SET_EDI,  0x048AC510 }, // notoriety slots
     { 0x006FA3BE, LOAD_EAX, 0x012F8398 }, // vehicle cheat state
