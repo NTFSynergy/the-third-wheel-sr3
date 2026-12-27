@@ -13,8 +13,8 @@ static const unsigned BASE = 0x00400000;
 // The game has four on-screen timers. Activities, diversions and mission scripts share
 // them, but there are three ways to notice that time is up:
 //  1. Insurance Fraud, Heli Assault, streaking and missions watch the timer itself.
-//  2. Trail Blazing, Mayhem and Snatch keep a deadline in a "game clock" and copy the
-//     time left to the screen on every tick.
+//  2. Trail Blazing, Mayhem and Snatch keep a deadline in a "game clock" and show the
+//     time left on every tick.
 //  3. Professor Genki keeps a deadline in a "stamp" and sets the screen once. The
 //     warning timer of missions ("get back there or fail") is a stamp as well.
 // Freezing means: skip the timer's update, and push the deadlines along with time.
@@ -88,41 +88,64 @@ static unsigned FileAddress(const void* p)
 
 // ---- Deadlines ----
 
-// Time since the last call for the same thing. Longer gaps mean it was not in use.
-static const unsigned LONGEST_GAP = 1000;
-
-// The clock behind each on-screen timer, recognised because the game shows exactly
-// the time left that it just read from the clock.
-struct Held { GameClock* clock; unsigned last; };
-static Held       g_held[4] = {};
-static GameClock* g_lastClock = nullptr;
-static unsigned   g_lastLeft = 0;
-
-static void HoldClock(GameClock* c)
-{
-    for (Held& h : g_held) {
-        if (h.clock != c) continue;
-        const unsigned now = Time(c->kind ? NOW2_RVA : NOW_RVA), passed = now - h.last;
-        h.last = now;
-        if (passed > LONGEST_GAP) { h.clock = nullptr; continue; } // shown again if still in use
-        if (Frozen() && !c->pausedLeft && c->deadline > now - passed) c->deadline += passed;
-        return;
-    }
-}
-
 typedef unsigned (__fastcall *ClockFn)(GameClock*);
 static ClockFn g_originalClockLeft = nullptr, g_originalClockExpired = nullptr;
 
+// Time since the last call for the same thing. Longer gaps mean it was not in use.
+static const unsigned LONGEST_GAP = 1000;
+
+// These activities have two objects, made for co-op: one decides, the other draws. Each
+// has a clock, and now and then the game copies the first over the second. So the first
+// has to be held, or time jumps and still runs out.
+struct Activity { const char* name; unsigned expiredCheck; }; // return address of the check
+static const Activity ACTIVITIES[] = {
+    { "trail blazing", 0x00642D9B },
+    { "mayhem",        0x00663B58 },
+    { "snatch",        0x0065F02E },
+};
+
+static GameClock* g_decides = nullptr;  // last one checked
+static unsigned   g_decidesSeen = 0;    // when, in its own time
+
+// The clock that is drawn, recognised because the game shows exactly the time left
+// that it just read from the clock.
+static GameClock* g_drawn = nullptr;
+static GameClock* g_lastClock = nullptr;
+static unsigned   g_lastLeft = 0;
+
+static unsigned ClockNow(const GameClock* c) { return Time(c->kind ? NOW2_RVA : NOW_RVA); }
+
+static void HoldDecidingClock(GameClock* c, const void* from)
+{
+    const unsigned address = FileAddress(from);
+    const Activity* activity = nullptr;
+    for (const Activity& a : ACTIVITIES)
+        if (a.expiredCheck == address) activity = &a;
+    if (!activity) return;
+
+    const unsigned now = ClockNow(c), passed = now - g_decidesSeen;
+    if (g_decides != c)
+        Log("%s clock %p, %u ms left", activity->name, c, g_originalClockLeft(c));
+    if (g_decides == c && passed <= LONGEST_GAP && Frozen() && !c->pausedLeft
+        && c->deadline > now - passed) c->deadline += passed;
+    g_decides = c;
+    g_decidesSeen = now;
+}
+
 static unsigned __fastcall ClockLeftDetour(GameClock* c)
 {
-    HoldClock(c);
+    if (c == g_drawn && Frozen() && g_decides && g_decides != c && g_decides->kind == c->kind
+        && ClockNow(c) - g_decidesSeen <= LONGEST_GAP) {
+        c->deadline = g_decides->deadline; // what the game itself does now and then
+        c->pausedLeft = g_decides->pausedLeft;
+    }
     g_lastClock = c;
     return g_lastLeft = g_originalClockLeft(c);
 }
 
 static unsigned __fastcall ClockExpiredDetour(GameClock* c)
 {
-    HoldClock(c);
+    HoldDecidingClock(c, _ReturnAddress());
     return g_originalClockExpired(c);
 }
 
@@ -210,12 +233,9 @@ static void __fastcall SetDetour(HudTimer* t, void* unused, unsigned ms, unsigne
                 (countsDown & 0xFF) ? "down" : "up", from, g_zero[i] == Zero::Fail ? "failed"
                 : g_zero[i] == Zero::Survived ? "survived" : "unknown");
         }
-        if (g_zero[i] == Zero::Fail && ms && g_lastClock && ms == g_lastLeft) {
-            if (g_held[i].clock != g_lastClock) Log("timer %d follows clock %p", i, g_lastClock);
-            const unsigned now = Time(g_lastClock->kind ? NOW2_RVA : NOW_RVA);
-            g_held[i].clock = g_lastClock;
-            g_held[i].last = now;
-        }
+        const bool drawn = g_zero[i] == Zero::Fail && ms && g_lastClock && ms == g_lastLeft;
+        if (drawn && g_drawn != g_lastClock) Log("timer %d draws clock %p", i, g_lastClock);
+        if (drawn) g_drawn = g_lastClock;
         g_lastClock = nullptr;
     }
     g_originalSet(t, unused, ms, countsDown);
