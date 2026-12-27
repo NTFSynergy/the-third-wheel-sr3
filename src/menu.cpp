@@ -421,7 +421,7 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
     static const char* const PEDS[] = { "Normal", "Zombies", "Mascots", "Pimps and hos" };
     static int peds = 0;
     if (Choice("Pedestrians", peds, PEDS, 4, "Only for new ones")) PostCommand(Command::PedType, peds);
-    if (Toggle("Freeze timers", M.freeze, "Activities: no running out of time")) {
+    if (Toggle("Freeze timers", M.freeze, "Where running out of time means failing")) {
         M.freeze = !M.freeze;
         PostCommand(M.freeze ? Command::FreezeTimersOn : Command::FreezeTimersOff);
     }

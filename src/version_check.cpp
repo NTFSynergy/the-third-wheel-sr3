@@ -27,6 +27,7 @@ static const Probe PROBES[] = {
     { 0x00606DFE, CALL,     0x00DA23F0 }, // stamp, time left
     { 0x00DA2310, LOAD_EAX, 0x04729004 }, // time for stamps
     { 0x00A4E83A, CALL,     0x00E02050 }, // hud_timer_set in scripts
+    { 0x006CFD03, SET_ECX,  0x012F6648 }, // mission warning timer
     { 0x007ECAA8, CALL,     0x007EA000 }, // set timer
     { 0x006081E0, SET_EDI,  0x048AC510 }, // notoriety slots
     { 0x006FA3BE, LOAD_EAX, 0x012F8398 }, // vehicle cheat state

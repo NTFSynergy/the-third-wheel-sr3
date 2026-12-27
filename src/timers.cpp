@@ -15,7 +15,8 @@ static const unsigned BASE = 0x00400000;
 //  1. Insurance Fraud, Heli Assault, streaking and missions watch the timer itself.
 //  2. Trail Blazing, Mayhem and Snatch keep a deadline in a "game clock" and copy the
 //     time left to the screen on every tick.
-//  3. Professor Genki keeps a deadline in a "stamp" and sets the screen once.
+//  3. Professor Genki keeps a deadline in a "stamp" and sets the screen once. The
+//     warning timer of missions ("get back there or fail") is a stamp as well.
 // Freezing means: skip the timer's update, and push the deadlines along with time.
 static const unsigned TIMERS_RVA = 0x056BDBD8 - BASE;
 static const unsigned NOW_RVA    = 0x05EFD630 - BASE; // game time in ms
@@ -29,13 +30,32 @@ static const unsigned CLOCK_EXPIRED_RVA   = 0x0086AEE0 - BASE; // game_clock_exp
 static const unsigned STAMP_LEFT_RVA      = 0x00DA23F0 - BASE; // stamp_remaining
 static const unsigned STAMP_EXPIRED_RVA   = 0x00DA23C0 - BASE; // stamp_expired
 static const unsigned SCRIPT_SET_RVA      = 0x00A4E830 - BASE; // hud_timer_set for mission scripts
+static const unsigned WARNING_SET_RVA     = 0x00A4E720 - BASE; // hud_critical_timer_set, the same
+static const unsigned WARNING_SHOWN_RVA   = 0x048CF8FC - BASE; // not 0 while there is a warning
+static const unsigned WARNING_STAMP_RVA   = 0x012F6648 - BASE;
 static const unsigned LUA_GETTOP_RVA      = 0x00E02050 - BASE;
 static const unsigned LUA_TYPE_RVA        = 0x00E02240 - BASE;
 static const unsigned LUA_TOLSTRING_RVA   = 0x00E02410 - BASE;
 
-// Mission timers whose callback fails the mission. Others may mean "hold out".
+// Mission timers whose callback fails the mission, from the mission scripts. The
+// warnings for leaving an area are left out on purpose. The escape in mission 17 is a
+// normal countdown, only shown as a warning.
 static const char* const FAILING_CALLBACKS[] = {
-    "get_to_rimjobs_cb", "m22_statue_times_up_cb", "dlc3_m02_time_up_cb",
+    "m05_fail_timer",
+    "m06_failure_truck_destroyed_cb",
+    "m11_fail_timer",
+    "m13_time_is_up",
+    "m14_timer_validation_fail_cb",
+    "m17_fail_timer_expired",
+    "m18_cb_escape_time_expired",
+    "get_to_rimjobs_cb",                            // 19
+    "m20_rc_car_timer_expired",
+    "m22_statue_times_up_cb",
+    "m23_cb_boss_battle_self_destruct_time_expired",
+    "m23_cb_escape_time_expired",
+    "m24_door_explosion_cb",
+    "dlc2_m02_activate_security",                    // shown as a warning too
+    "dlc3_m02_time_up_cb",
 };
 
 struct HudTimer {
@@ -106,19 +126,27 @@ static unsigned __fastcall ClockExpiredDetour(GameClock* c)
     return g_originalClockExpired(c);
 }
 
-// Stamps are used all over the game, so only the ones read by Genki's update count.
+// Stamps are used all over the game, so only these two count.
 static const unsigned GENKI_UPDATE = 0x00650790, GENKI_UPDATE_END = 0x00650D00;
 static const int STAMP_WRAP = 1800000000;
 
+static bool g_warningFails = false; // the warning shown is a countdown to freeze
+
 static void HoldStamp(int* stamp, const void* from)
 {
-    const unsigned address = FileAddress(from);
-    if (address < GENKI_UPDATE || address >= GENKI_UPDATE_END) return;
-    static int* held = nullptr;
-    static int  last = 0;
+    static struct { int* held; int last; } seen[2] = {}; // Genki, warning
+    const bool warning = (unsigned char*)stamp == g_base + WARNING_STAMP_RVA;
+    if (warning) {
+        if (!g_warningFails || *stamp < 0) return; // -1 = off
+    } else {
+        const unsigned address = FileAddress(from);
+        if (address < GENKI_UPDATE || address >= GENKI_UPDATE_END || *stamp < 0) return;
+    }
+    int*& held = seen[warning].held;
+    int&  last = seen[warning].last;
     const int now = (int)Time(STAMP_NOW_RVA), passed = now - last;
     const bool same = held == stamp && passed >= 0 && passed <= (int)LONGEST_GAP;
-    if (held != stamp) Log("genki clock %p, %d ms left", stamp, *stamp - now);
+    if (held != stamp) Log("%s deadline %p, %d ms left", warning ? "warning" : "genki", stamp, *stamp - now);
     held = stamp;
     last = now;
     if (!same || !Frozen() || *stamp <= now - passed) return;
@@ -167,7 +195,7 @@ typedef void (__fastcall *UpdateFn)(HudTimer*);
 typedef int  (__cdecl *ScriptFn)(void* lua);
 static SetFn    g_originalSet = nullptr;
 static UpdateFn g_originalUpdate = nullptr;
-static ScriptFn g_originalScriptSet = nullptr;
+static ScriptFn g_originalScriptSet = nullptr, g_originalWarningSet = nullptr;
 
 // Thiscall; fastcall with an unused second argument matches that.
 static void __fastcall SetDetour(HudTimer* t, void* unused, unsigned ms, unsigned countsDown)
@@ -203,24 +231,39 @@ static void __fastcall UpdateDetour(HudTimer* t)
     g_originalUpdate(t);
 }
 
-// hud_timer_set(index, ms, callback, sync) in a mission script.
-static int __cdecl ScriptSetDetour(void* lua)
+// Whether the third argument names a callback that fails the mission. Mission 12 gives
+// none at all and checks the time itself; that one fails too.
+static bool CallbackFails(void* lua, const char* what)
 {
     typedef int (__cdecl *TopFn)(void*);
     typedef int (__cdecl *TypeFn)(void*, int);
     typedef const char* (__cdecl *StringFn)(void*, int, size_t*);
     const int count = ((TopFn)(g_base + LUA_GETTOP_RVA))(lua), callback = 2 - count;
-    const char* name = "";
+    const char* name = count < 3 ? "(none)" : "";
     if (count >= 3 && ((TypeFn)(g_base + LUA_TYPE_RVA))(lua, callback) == 4) // a string
         name = ((StringFn)(g_base + LUA_TOLSTRING_RVA))(lua, callback, nullptr);
     if (!name) name = "";
-    g_scriptFails = false;
+    bool fails = false;
     for (const char* known : FAILING_CALLBACKS)
-        if (strcmp(name, known) == 0) g_scriptFails = true;
-    Log("mission timer, callback \"%.60s\"", name);
+        if (strcmp(name, known) == 0) fails = true;
+    Log("mission %s, callback \"%.60s\"", what, name);
+    return fails || (count < 3 && strcmp(what, "timer") == 0);
+}
+
+// hud_timer_set(index, ms, callback, sync) in a mission script.
+static int __cdecl ScriptSetDetour(void* lua)
+{
+    g_scriptFails = CallbackFails(lua, "timer");
     const int results = g_originalScriptSet(lua);
     g_scriptFails = false;
     return results;
+}
+
+// hud_critical_timer_set(ms, text, callback, sync). Ignored while there is one already.
+static int __cdecl WarningSetDetour(void* lua)
+{
+    if (!Time(WARNING_SHOWN_RVA)) g_warningFails = CallbackFails(lua, "warning");
+    return g_originalWarningSet(lua);
 }
 
 void FreezeTimers(bool on)
@@ -249,4 +292,5 @@ void StartTimerHooks(unsigned char* exeBase)
     Hook("stamp left", STAMP_LEFT_RVA, (void*)&StampLeftDetour, (void**)&g_originalStampLeft);
     Hook("stamp expired", STAMP_EXPIRED_RVA, (void*)&StampExpiredDetour, (void**)&g_originalStampExpired);
     Hook("mission timer", SCRIPT_SET_RVA, (void*)&ScriptSetDetour, (void**)&g_originalScriptSet);
+    Hook("mission warning", WARNING_SET_RVA, (void*)&WarningSetDetour, (void**)&g_originalWarningSet);
 }
