@@ -228,6 +228,7 @@ static struct {
     unsigned bits = 0;            // PLAYER_*
     int  taken = 2, dealt = 2;    // damage, in halves
     bool halt = false;
+    bool freeze = false;          // timers; not remembered
     int  where = 0;               // new vehicles: 0 in front, 1 garage
     int  away = 1;                // index in METRES
 } M;
@@ -420,6 +421,10 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
     static const char* const PEDS[] = { "Normal", "Zombies", "Mascots", "Pimps and hos" };
     static int peds = 0;
     if (Choice("Pedestrians", peds, PEDS, 4, "Only for new ones")) PostCommand(Command::PedType, peds);
+    if (Toggle("Freeze timers", M.freeze, "Activities: no running out of time")) {
+        M.freeze = !M.freeze;
+        PostCommand(M.freeze ? Command::FreezeTimersOn : Command::FreezeTimersOff);
+    }
     CheatToggle(cheats, "Low Gravity");
     CheatToggle(cheats, "Raining Peds");
 }

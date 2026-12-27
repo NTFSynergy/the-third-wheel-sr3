@@ -26,6 +26,7 @@ add_library(TheThirdWheel SHARED
     src/packfile.cpp
     src/pad.cpp
     src/settings.cpp
+    src/timers.cpp
     src/vehicles.cpp
     src/version_check.cpp
     ${imgui_SOURCE_DIR}/imgui.cpp

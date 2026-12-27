@@ -7,6 +7,7 @@
 #include "cheats.h"
 #include "crime_hook.h"
 #include "throttle.h"
+#include "timers.h"
 #include "vehicles.h"
 
 void Log(const char* fmt, ...); // main.cpp
@@ -53,6 +54,8 @@ static void Execute(const Request& r, unsigned char* base)
             Log("halt notoriety: off, byte restored to %d", base[HALT_BYTE_RVA]);
         }
         break;
+    case Command::FreezeTimersOn:  FreezeTimers(true); break;
+    case Command::FreezeTimersOff: FreezeTimers(false); break;
     case Command::SetNotoriety: SetNotorietyLevel((unsigned)r.i, r.f); break;
     case Command::CheatFlagOn:  SetCheatFlag(base, (unsigned)r.i, true); break;
     case Command::CheatFlagOff: SetCheatFlag(base, (unsigned)r.i, false); break;
@@ -104,6 +107,7 @@ void RunTickBridge(unsigned char* exeBase)
     RefreshPlayer(exeBase);
     SuspendCheats(exeBase, coop);
     if (coop && !g_coop && g_haltOn) exeBase[HALT_BYTE_RVA] = exeBase[HALT_FLAG_RVA];
+    SuspendTimers(coop);
     g_coop = coop;
     UpdateVehicleCheat(); // before new requests
     for (const Request& r : pending) Execute(r, exeBase);

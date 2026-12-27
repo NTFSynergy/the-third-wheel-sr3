@@ -5,6 +5,7 @@
 // The menu posts commands and reads status; only the tick thread touches the game.
 enum class Command {
     HaltNotorietyOn, HaltNotorietyOff,
+    FreezeTimersOn, FreezeTimersOff,
     SetNotoriety,   // i = slot 0-3, f = level 0-5
     CheatFlagOn, CheatFlagOff,   // i = CheatFlag
     PlayerBitOn, PlayerBitOff,   // i = PLAYER_* mask

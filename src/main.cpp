@@ -11,6 +11,7 @@
 #include "game_art.h"
 #include "input.h"
 #include "pad.h"
+#include "timers.h"
 #include "vehicles.h"
 #include "version_check.h"
 
@@ -76,6 +77,7 @@ static DWORD WINAPI Init(LPVOID)
         StartCrimeHook((unsigned char*)g_base);
         StartCheatHook((unsigned char*)g_base);
         StartVehicleHook((unsigned char*)g_base);
+        StartTimerHooks((unsigned char*)g_base);
         ReadGameArt();
         StartOverlay();
         StartInputBlock();

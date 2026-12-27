@@ -5,7 +5,8 @@
 
 // What the mod remembers between game starts, in an .ini file next to the .asi.
 // Deliberately left out: pratfalls, one-hit kills, vehicle smash, pedestrian
-// types, low gravity, raining peds, player size, notoriety levels, time of day.
+// types, low gravity, raining peds, player size, notoriety levels, time of day,
+// freezing timers.
 struct Settings {
     bool godMode = false, neverDie = false, sprint = false;
     bool ammo = false, noReload = false, bloodyMess = false;

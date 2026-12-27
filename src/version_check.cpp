@@ -12,7 +12,7 @@ static const unsigned BASE = 0x00400000;
 struct Probe { unsigned at; unsigned char opcode; unsigned target; };
 static const unsigned char CALL = 0xE8; // relative
 static const unsigned char PUSH = 0x68, LOAD_AL = 0xA0, LOAD_EAX = 0xA1, STORE_AL = 0xA2,
-                           SET_ESI = 0xBE, SET_EDI = 0xBF;
+                           SET_ECX = 0xB9, SET_ESI = 0xBE, SET_EDI = 0xBF;
 static const Probe PROBES[] = {
     { 0x006F8812, PUSH,     0x048FE788 }, // cheat flags
     { 0x006FA93B, PUSH,     0x048FE778 }, // number of cheats
@@ -20,6 +20,8 @@ static const Probe PROBES[] = {
     { 0x006F7150, LOAD_AL,  0x048FE774 }, // cheated mark
     { 0x006FA475, STORE_AL, 0x048FE775 }, // co-op
     { 0x006FA420, SET_ESI,  0x048FE83C }, // first cheat's off function
+    { 0x007EC356, SET_ECX,  0x05AF0AC8 }, // timer update: finished callbacks
+    { 0x007ECAA8, CALL,     0x007EA000 }, // set timer
     { 0x006081E0, SET_EDI,  0x048AC510 }, // notoriety slots
     { 0x006FA3BE, LOAD_EAX, 0x012F8398 }, // vehicle cheat state
     { 0x006FA1C5, LOAD_EAX, 0x011414D8 }, // null handle
@@ -36,7 +38,7 @@ static const Probe PROBES[] = {
     { 0x006F977E, CALL,     0x00852800 }, // mark object
     { 0x005F7F0E, CALL,     0x00BBA530 }, // release assets
 };
-static const unsigned LAST_ADDRESS = 0x05000000; // everything used lies below this
+static const unsigned LAST_ADDRESS = 0x05EFE000; // everything used lies below this
 
 static bool Matches(const unsigned char* exeBase, const Probe& p)
 {
