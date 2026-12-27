@@ -63,7 +63,7 @@ delivered. Remembered cheats come back a few seconds after the player appears, a
 after loading a save. Delete the file to start with everything off.
 
 Not remembered: pratfalls, one-hit kills, vehicle smash, pedestrian types, low
-gravity, raining peds, player size, notoriety levels, time of day.
+gravity, raining peds, player size, notoriety levels, time of day, frozen timers.
 
 ## Pictures
 

@@ -366,6 +366,7 @@ static const struct { const char* name; const char* label; Section section; cons
     { "Elevator to Heaven", "Elevator to heaven", WORLD,    NULL },
     { "Raining Peds",       "Raining peds",       WORLD,    NULL },
     { "Ped War",            "Ped war",            WORLD,    NULL },
+    { "Drunk",              "Drunk peds",         WORLD,    NULL },
     { "Evil Cars",          "Evil cars",          WORLD,    NULL },
 };
 
