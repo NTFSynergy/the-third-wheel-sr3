@@ -15,11 +15,11 @@ PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
 
 If you modify this program, or any covered work, by linking or combining it with
 Saints Row: The Third, its DLC or the libraries it comes with (or modified versions of
-those), with artwork from the Saints Row series, or with the TeX Gyre Adventor font
-under the GUST Font License, the licensors of this program grant you additional
-permission to convey the resulting work.
+those), or with the TeX Gyre Adventor font under the GUST Font License, the licensors
+of this program grant you additional permission to convey the resulting work.
 
-Saints Row artwork is not covered by this licence. It belongs to its owners.
+No Saints Row artwork is included. The program shows some from the player's own copy of
+the game; it belongs to its owners.
 
 ## How it was made
 

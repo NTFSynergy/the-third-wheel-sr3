@@ -8,7 +8,7 @@
 #include "imgui_impl_win32.h"
 #include "imgui_impl_dx11.h"
 #include "input.h"
-#include "logo.h"
+#include "game_art.h"
 #include "menu.h"
 #include "pad.h"
 
@@ -67,7 +67,7 @@ static bool InitImGui(IDXGISwapChain* sc)
     ImGui_ImplWin32_Init(g_window);
     ImGui_ImplDX11_Init(g_device, g_context);
 
-    g_art = LoadMenuArt(g_device);
+    g_art = CreateGameArt(g_device, desc.BufferDesc.Height);
     StartMenu();
 
     g_oldProc = (WNDPROC)GetWindowLongPtrW(g_window, GWLP_WNDPROC);

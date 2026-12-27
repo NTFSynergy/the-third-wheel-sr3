@@ -3,9 +3,13 @@ name: build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Create a draft release from this build
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -29,8 +33,13 @@ jobs:
         with:
           name: TheThirdWheel
           path: dist
-      # A tag makes a draft release; it stays hidden until published by hand.
-      - if: startsWith(github.ref, 'refs/tags/v')
+      # Started by hand with the box ticked. The draft stays hidden until published,
+      # and publishing it creates the tag.
+      - if: inputs.release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create ${{ github.ref_name }} TheThirdWheel.zip --draft --title "The Third Wheel ${{ github.ref_name }}" --generate-notes
+        run: |
+          $version = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'VERSION (\d+\.\d+\.\d+) LANG').Groups[1].Value
+          if (!$version) { throw "no version in CMakeLists.txt" }
+          gh release create "v$version" TheThirdWheel.zip --draft --target $env:GITHUB_SHA --title "The Third Wheel $version" --notes-file .github/release-notes.md

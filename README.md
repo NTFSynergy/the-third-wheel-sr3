@@ -66,6 +66,13 @@ after loading a save. Delete the file to start with everything off.
 Not remembered: pratfalls, one-hit kills, vehicle smash, pedestrian types, low
 gravity, raining peds, player size, notoriety levels, time of day.
 
+## Pictures
+
+The crest and the background pattern are not part of the mod. At start it reads them
+from your own `packfiles\pc\cache\misc.vpp_pc` into memory, and changes nothing there.
+If another mod replaced that file and they cannot be found, the menu draws simple
+diamonds instead.
+
 ## Reporting a problem
 
 Open an issue, say what you did, and attach `scripts\TheThirdWheel.log`. It is written
@@ -81,10 +88,6 @@ cmake --build build --config Release
 ```
 
 The result is `build\Release\TheThirdWheel.asi`.
-
-The menu can show a header logo and two background marks. They are not in this
-repository; put `logo.png`, `mark_st.png` and `mark_fleur.png` into `assets\` before
-the first command to build them in. Without them the menu draws diamonds.
 
 ## How it was made
 
@@ -145,6 +148,8 @@ Every Saints Row mod owes him something, this one included.
 - **Minimaul (Thomas Jepp)**, for the ThomasJepp.SaintsRow tools, which unpacked the
   game's archives.
 - **scanti**, for the SR3 Texture Utilities, which opened the game's picture files.
+- **Knobby** of Volition, for explaining the packfile format on the Saints Row Mods
+  forum. The menu's own archive reader started from there.
 - **Gibbed**, for the Gibbed.SaintsRow3 tools, part of this project's toolbox from the
   start.
 

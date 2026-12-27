@@ -2,7 +2,7 @@
 #pragma once
 #include "imgui.h"
 
-// The menu itself. overlay.cpp owns the hooks, the device and the logo texture.
+// The menu itself. overlay.cpp owns the hooks, the device and the textures.
 
 // (Re)builds the fonts for this screen height. Call outside a frame.
 void LoadMenuFonts(float screenHeight);

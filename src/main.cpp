@@ -8,6 +8,7 @@
 #include "bridge.h"
 #include "cheats.h"
 #include "crime_hook.h"
+#include "game_art.h"
 #include "input.h"
 #include "pad.h"
 #include "vehicles.h"
@@ -75,6 +76,7 @@ static DWORD WINAPI Init(LPVOID)
         StartCrimeHook((unsigned char*)g_base);
         StartCheatHook((unsigned char*)g_base);
         StartVehicleHook((unsigned char*)g_base);
+        ReadGameArt();
         StartOverlay();
         StartInputBlock();
         StartPad();
