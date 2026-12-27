@@ -11,6 +11,7 @@ struct Settings {
     bool godMode = false, neverDie = false, sprint = false;
     bool ammo = false, noReload = false, bloodyMess = false;
     bool vehicleNoDamage = false, haltNotoriety = false;
+    bool protectAllies = false;
     bool toGarage = false;
     int  distance = 8;                 // metres
     float damageTaken = 1.0f, damageDealt = 1.0f;

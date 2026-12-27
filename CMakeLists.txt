@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 # Shown in the menu header and the log. Empty for a release.
-set(MOD_STAGE " test 4")
+set(MOD_STAGE " test 5")
 project(TheThirdWheel VERSION 0.10.0 LANGUAGES CXX C)
 
 include(FetchContent)
@@ -27,6 +27,7 @@ add_library(TheThirdWheel SHARED
     src/menu.cpp
     src/packfile.cpp
     src/pad.cpp
+    src/protect.cpp
     src/settings.cpp
     src/timers.cpp
     src/vehicles.cpp

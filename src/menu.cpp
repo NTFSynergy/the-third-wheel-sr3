@@ -228,6 +228,7 @@ static struct {
     unsigned bits = 0;            // PLAYER_*
     int  taken = 2, dealt = 2;    // damage, in halves
     bool halt = false;
+    bool protect = false;         // allies
     bool freeze = false;          // timers; not remembered
     int  where = 0;               // new vehicles: 0 in front, 1 garage
     int  away = 1;                // index in METRES
@@ -256,6 +257,7 @@ static Settings Current()
     for (const RememberedFlag& f : FLAGS) s.*f.value = (M.flags & f.mask) != 0;
     for (const RememberedFlag& b : BITS)  s.*b.value = (M.bits & b.mask) != 0;
     s.haltNotoriety = M.halt;
+    s.protectAllies = M.protect;
     s.toGarage = M.where == 1;
     s.distance = METRES[M.away];
     s.damageTaken = M.taken * 0.5f;
@@ -271,6 +273,7 @@ void StartMenu()
         if (s.*f.value) { M.flags |= f.mask; PostCommand(Command::CheatFlagOn, (int)f.mask); }
     for (const RememberedFlag& b : BITS)
         if (s.*b.value) { M.bits |= b.mask; PostCommand(Command::PlayerBitOn, (int)b.mask); }
+    if (s.protectAllies) { M.protect = true; PostCommand(Command::ProtectAlliesOn); }
     if (s.haltNotoriety) { M.halt = true; PostCommand(Command::HaltNotorietyOn); }
     M.taken = (int)(s.damageTaken * 2.0f + 0.5f);
     M.dealt = (int)(s.damageDealt * 2.0f + 0.5f);
@@ -421,6 +424,10 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
     static const char* const PEDS[] = { "Normal", "Zombies", "Mascots", "Pimps and hos" };
     static int peds = 0;
     if (Choice("Pedestrians", peds, PEDS, 4, "Only for new ones")) PostCommand(Command::PedType, peds);
+    if (Toggle("Protect allies", M.protect, "Heli Assault, Guardian Angel, Trafficking")) {
+        M.protect = !M.protect;
+        PostCommand(M.protect ? Command::ProtectAlliesOn : Command::ProtectAlliesOff);
+    }
     if (Toggle("Freeze timers", M.freeze, "Where running out of time means failing")) {
         M.freeze = !M.freeze;
         PostCommand(M.freeze ? Command::FreezeTimersOn : Command::FreezeTimersOff);

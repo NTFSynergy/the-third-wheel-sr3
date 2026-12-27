@@ -17,6 +17,7 @@ static const Switch SWITCHES[] = {
     { "bloody_mess",       &Settings::bloodyMess },
     { "vehicle_no_damage", &Settings::vehicleNoDamage },
     { "halt_notoriety",    &Settings::haltNotoriety },
+    { "protect_allies",    &Settings::protectAllies },
     { "spawn_to_garage",   &Settings::toGarage },
 };
 
