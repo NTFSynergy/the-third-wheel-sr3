@@ -1,0 +1,8 @@
+/build/
+/assets/
+*.asi
+*.dll
+*.exe
+*.pdb
+*.log
+*.ini

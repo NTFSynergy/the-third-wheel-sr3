@@ -1,0 +1,36 @@
+// The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
+#pragma once
+
+// The only link between the menu (render thread) and the game (tick thread).
+// The menu posts commands and reads status; only the tick thread touches the game.
+enum class Command {
+    HaltNotorietyOn, HaltNotorietyOff,
+    SetNotoriety,   // i = slot 0-3, f = level 0-5
+    CheatFlagOn, CheatFlagOff,   // i = CheatFlag
+    PlayerBitOn, PlayerBitOff,   // i = PLAYER_* mask
+    PedType,        // i = 0-3
+    DamageTaken, DamageDealt,    // f = multiplier
+    RefillHealth,
+    AddCash,        // i = dollars
+    StepTimeStage,  // i = 1 or -1
+    GameCheatOn, GameCheatOff    // i = index in ReadGameCheats(), f = vehicle
+                                 // spawn distance in metres, 0 = garage
+};
+
+// Any thread.
+void PostCommand(Command c, int i = 0, float f = 0.0f);
+int  ReadNotorietyLevel(int slot); // slot 0-3, -1 until the first tick
+
+// True while the game is in co-op: every cheat is off and commands wait.
+bool IsCoop();
+
+// Crime hook (game thread). True = drop this crime report. entry is the game's
+// crime table row: points at +0, minimum level at +8, maximum level at +0xC.
+bool ShouldBlockCrime(const unsigned char* slot, float points, const int* entry);
+
+// Level hooks (game thread). True = the halt is on and newLevel is above the
+// slot's current level (slot 0-3), so the change should be dropped.
+bool ShouldBlockRaise(unsigned slot, int newLevel, const unsigned char* exeBase);
+
+// Tick thread only. exeBase is the loaded base of the game exe.
+void RunTickBridge(unsigned char* exeBase);

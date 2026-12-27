@@ -1,0 +1,76 @@
+// The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
+#include <windows.h>
+#include <string.h>
+#include "version_check.h"
+
+void Log(const char* fmt, ...); // main.cpp
+
+static const unsigned BASE = 0x00400000;
+
+// Five-byte instructions that name something this mod uses: one opcode byte, then
+// the target. Addresses have the image base in them.
+struct Probe { unsigned at; unsigned char opcode; unsigned target; };
+static const unsigned char CALL = 0xE8; // relative
+static const unsigned char PUSH = 0x68, LOAD_AL = 0xA0, LOAD_EAX = 0xA1, STORE_AL = 0xA2,
+                           SET_ESI = 0xBE, SET_EDI = 0xBF;
+static const Probe PROBES[] = {
+    { 0x006F8812, PUSH,     0x048FE788 }, // cheat flags
+    { 0x006FA93B, PUSH,     0x048FE778 }, // number of cheats
+    { 0x006FA940, PUSH,     0x048FE7C8 }, // cheat table
+    { 0x006F7150, LOAD_AL,  0x048FE774 }, // cheated mark
+    { 0x006FA475, STORE_AL, 0x048FE775 }, // co-op
+    { 0x006FA420, SET_ESI,  0x048FE83C }, // first cheat's off function
+    { 0x006081E0, SET_EDI,  0x048AC510 }, // notoriety slots
+    { 0x006FA3BE, LOAD_EAX, 0x012F8398 }, // vehicle cheat state
+    { 0x006FA1C5, LOAD_EAX, 0x011414D8 }, // null handle
+    { 0x00606785, CALL,     0x00605F40 }, // crime to notoriety
+    { 0x00608445, CALL,     0x006069C0 }, // set notoriety level
+    { 0x006F7CBF, CALL,     0x004821F0 }, // owns DLC
+    { 0x00606613, CALL,     0x009D99C0 }, // get player
+    { 0x005A0EC1, CALL,     0x005A0D00 }, // set lighting stage
+    { 0x006F8A44, CALL,     0x008491C0 }, // game texts
+    { 0x006FA3EC, CALL,     0x006FA150 }, // vehicle cheat, last step
+    { 0x00608706, CALL,     0x004DBC90 }, // find vehicle
+    { 0x0063F320, CALL,     0x00A866A0 }, // move vehicle
+    { 0x00A637F7, CALL,     0x00A86930 }, // hide vehicle
+    { 0x006F977E, CALL,     0x00852800 }, // mark object
+    { 0x005F7F0E, CALL,     0x00BBA530 }, // release assets
+};
+static const unsigned LAST_ADDRESS = 0x05000000; // everything used lies below this
+
+static bool Matches(const unsigned char* exeBase, const Probe& p)
+{
+    const unsigned char* code = exeBase + (p.at - BASE);
+    unsigned operand;
+    memcpy(&operand, code + 1, sizeof(operand));
+    const unsigned expected = p.opcode == CALL ? p.target - (p.at + 5)
+        : p.target - BASE + (unsigned)(size_t)exeBase;
+    return code[0] == p.opcode && operand == expected;
+}
+
+bool IsKnownGame(unsigned char* exeBase)
+{
+    const IMAGE_DOS_HEADER* dos = (const IMAGE_DOS_HEADER*)exeBase;
+    const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)(exeBase + dos->e_lfanew);
+    const DWORD size = nt->OptionalHeader.SizeOfImage;
+    if (size < LAST_ADDRESS - BASE) {
+        Log("this is not the supported game exe, not starting (size 0x%X)", size);
+        return false;
+    }
+    // Copy protection may still be unpacking the code, so give it some time.
+    const Probe* wrong = nullptr;
+    int failed = 0;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        failed = 0;
+        for (const Probe& p : PROBES)
+            if (!Matches(exeBase, p)) { if (!failed++) wrong = &p; }
+        if (!failed) return true;
+        Sleep(100);
+    }
+    const unsigned char* c = exeBase + (wrong->at - BASE);
+    Log("this game version is not supported, not starting: %d of %d checks failed, first at"
+        " 0x%08X: %02X %02X %02X %02X %02X (exe built 0x%08X, size 0x%X)", failed,
+        (int)(sizeof(PROBES) / sizeof(PROBES[0])), wrong->at, c[0], c[1], c[2], c[3], c[4],
+        nt->FileHeader.TimeDateStamp, size);
+    return false;
+}

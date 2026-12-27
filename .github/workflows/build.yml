@@ -1,0 +1,36 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -A Win32
+      - run: cmake --build build --config Release
+      - name: Pack
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist/scripts | Out-Null
+          Copy-Item build/Release/TheThirdWheel.asi dist/scripts/
+          Copy-Item README.md, LICENSE, COPYRIGHT.md, THIRD_PARTY_NOTICES.txt dist/
+          Compress-Archive dist/* TheThirdWheel.zip
+          (Get-FileHash TheThirdWheel.zip -Algorithm SHA256).Hash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TheThirdWheel
+          path: dist
+      # A tag makes a draft release; it stays hidden until published by hand.
+      - if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create ${{ github.ref_name }} TheThirdWheel.zip --draft --title "The Third Wheel ${{ github.ref_name }}" --generate-notes

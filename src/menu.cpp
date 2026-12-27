@@ -1,0 +1,718 @@
+// The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
+#include <windows.h>
+#include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <string>
+#include <vector>
+#include "imgui.h"
+#include "imgui_internal.h" // ShadeVertsLinearColorGradientKeepAlpha
+#include "bridge.h"
+#include "cheats.h"
+#include "menu.h"
+#include "menu_font.h"
+#include "pad.h"
+#include "settings.h"
+
+// Sizes are for a 720 pixel high screen and multiplied by g_scale.
+static float   g_scale = 1.0f;
+static ImFont* g_heading = NULL;
+static ImFont* g_body = NULL;
+static ImFont* g_small = NULL;
+
+static const ImU32 PANEL    = IM_COL32(11, 8, 16, 245);
+static const ImU32 PURPLE   = IM_COL32(138, 31, 192, 255);
+static const ImU32 GOLD     = IM_COL32(245, 190, 62, 255);
+static const ImU32 GOLD_TOP = IM_COL32(255, 226, 145, 255);
+static const ImU32 GOLD_LOW = IM_COL32(190, 124, 22, 255);
+static const ImU32 INK      = IM_COL32(18, 8, 26, 255);
+static const ImU32 LIGHT    = IM_COL32(230, 226, 236, 255);
+static const ImU32 DIM      = IM_COL32(164, 154, 178, 255);
+static const ImU32 SHADOW   = IM_COL32(0, 0, 0, 170);
+
+static const float EDGE_TOP = 430.0f, EDGE_BOTTOM = 550.0f; // panel width there
+static const float LIST_TOP = 172.0f, ROW = 44.0f, ROW_STEP = 47.0f;
+static const int   VISIBLE = 10;
+static const float RIGHT = 26.0f;   // margin on the right
+static const float VALUE = 176.0f;  // width of the "< value >" area
+
+void LoadMenuFonts(float screenHeight)
+{
+    g_scale = screenHeight / 720.0f;
+    ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+    atlas->Clear();
+    ImFontConfig config;
+    config.FontDataOwnedByAtlas = false;
+    const auto add = [&](float size) {
+        return atlas->AddFontFromMemoryTTF((void*)MENU_FONT, sizeof(MENU_FONT),
+                                           floorf(size * g_scale), &config);
+    };
+    g_body = add(23.0f);
+    g_heading = add(58.0f);
+    g_small = add(17.0f);
+}
+
+// ---- Keys. Polled, because the game may not get key messages at all. ----
+
+// Edge on press; with repeat also while held.
+static bool Pressed(int key, bool focused, bool repeat = false)
+{
+    static double next[256] = {};
+    static bool   was[256] = {};
+    const bool down = focused && ((GetAsyncKeyState(key) & 0x8000) || PadHolds(key));
+    const double now = ImGui::GetTime();
+    bool hit = false;
+    if (down && !was[key]) { hit = true; next[key] = now + 0.35; }
+    else if (down && repeat && now >= next[key]) { hit = true; next[key] = now + 0.07; }
+    was[key] = down;
+    return hit;
+}
+
+// ---- List of rows. One section is drawn per frame. ----
+
+enum Section { PLAYER, WEAPONS, VEHICLES, WORLD, NOTORIETY, MORE, SECTIONS };
+static const char* const SECTION_NAMES[SECTIONS] = {
+    "Player", "Weapons", "Vehicles", "World", "Notoriety", "More cheats"
+};
+
+struct Action { int step; bool use; };
+
+static struct {
+    ImDrawList* draw;
+    float right, bottom;          // screen size
+    int   index;                  // row being added
+    int   selected[SECTIONS], first[SECTIONS], count[SECTIONS];
+    int   section;
+    int   step;                   // left / right this frame
+    bool  enter, click, mouseMoved;
+    std::string search;
+    const char* help;             // for the selected row
+    bool  pad;                    // the controller was used last
+} L;
+
+static float EdgeAt(float y) // left edge of the panel
+{
+    return L.right - (EDGE_TOP + (EDGE_BOTTOM - EDGE_TOP) * y / L.bottom) * g_scale;
+}
+
+static std::string Upper(const char* s)
+{
+    std::string out(s);
+    for (char& c : out) c = (char)toupper((unsigned char)c);
+    return out;
+}
+
+static float Width(ImFont* font, float size, const char* s)
+{
+    return font->CalcTextSizeA(size, FLT_MAX, 0.0f, s).x;
+}
+
+// Vertically centred on y, made smaller if it would be wider than room.
+static void Text(ImFont* font, float x, float y, ImU32 color, const char* s, float room,
+                 float align = 0.0f, bool shadow = false)
+{
+    float size = font->FontSize;
+    float width = Width(font, size, s);
+    if (width > room) { size *= room / width; width = room; }
+    const ImVec2 at(floorf(x + (room - width) * align), floorf(y - size * 0.5f));
+    if (shadow)
+        L.draw->AddText(font, size, ImVec2(at.x + 2 * g_scale, at.y + 2 * g_scale), SHADOW, s);
+    L.draw->AddText(font, size, at, color, s);
+}
+
+static void Triangle(float x, float y, float size, ImU32 color) // negative size points left
+{
+    L.draw->AddTriangleFilled(ImVec2(x - size * 0.5f, y - fabsf(size) * 0.62f),
+                              ImVec2(x + size * 0.5f, y),
+                              ImVec2(x - size * 0.5f, y + fabsf(size) * 0.62f), color);
+}
+
+static bool Contains(const char* text, const std::string& upperPart)
+{
+    return Upper(text).find(upperPart) != std::string::npos;
+}
+
+enum class Kind { Toggle, Push, Step };
+
+static Action Row(const char* name, Kind kind, const char* value, bool on, const char* help)
+{
+    Action action = { 0, false };
+    if (!L.search.empty() && !Contains(name, L.search) && !(help && Contains(help, L.search)))
+        return action;
+    const int i = L.index++;
+    const int line = i - L.first[L.section];
+    if (line < 0 || line >= VISIBLE) return action;
+
+    const float S = g_scale;
+    const float top = (LIST_TOP + line * ROW_STEP) * S, bottom = top + ROW * S;
+    const float middle = (top + bottom) * 0.5f;
+    const float end = L.right - RIGHT * S;
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const bool over = mouse.y >= top && mouse.y < bottom && mouse.x >= EdgeAt(mouse.y);
+    if (over && (L.mouseMoved || L.click)) L.selected[L.section] = i;
+    const bool selected = L.selected[L.section] == i;
+
+    if (selected) {
+        L.help = help;
+        const float out = 34 * S, cap = 12 * S;
+        const float x0 = EdgeAt(top) - out, x1 = EdgeAt(bottom) - out;
+        L.draw->AddQuadFilled(ImVec2(x0, top), ImVec2(L.right + 2, top),
+                              ImVec2(L.right + 2, bottom), ImVec2(x1, bottom), PURPLE);
+        L.draw->AddQuadFilled(ImVec2(x0, top), ImVec2(x0 + cap, top),
+                              ImVec2(x1 + cap, bottom), ImVec2(x1, bottom), GOLD);
+        action.step = L.step;
+        action.use = L.enter || (kind == Kind::Toggle && L.step != 0);
+    }
+
+    const float x = EdgeAt(middle) + (selected ? 6 : 34) * S;
+    const float side = kind == Kind::Step ? VALUE * S : 84 * S;
+    Text(g_body, x, middle, selected ? IM_COL32_WHITE : LIGHT, Upper(name).c_str(),
+         end - side - 12 * S - x, 0.0f, true);
+
+    const std::string shown = Upper(value);
+    if (kind == Kind::Step) {
+        const float left = end - side;
+        const ImU32 color = selected ? GOLD_TOP : GOLD;
+        Triangle(left + 9 * S, middle, -13 * S, color);
+        Triangle(end - 9 * S, middle, 13 * S, color);
+        Text(g_body, left + 24 * S, middle, color, shown.c_str(), side - 48 * S, 0.5f);
+        if (over && L.click && mouse.x >= left) action.step = mouse.x < left + side * 0.5f ? -1 : 1;
+    } else {
+        const ImVec2 a(end - side, middle - 15 * S), b(end, middle + 15 * S);
+        if (on) L.draw->AddRectFilled(a, b, GOLD);
+        else    L.draw->AddRect(a, b, selected ? GOLD_TOP : IM_COL32(120, 104, 140, 255), 0, 0, S);
+        Text(g_small, a.x + 4 * S, middle, on ? INK : selected ? IM_COL32_WHITE : LIGHT,
+             shown.c_str(), side - 8 * S, 0.5f);
+        if (over && L.click) action.use = true;
+    }
+    return action;
+}
+
+static bool Toggle(const char* name, bool on, const char* help = NULL)
+{
+    return Row(name, Kind::Toggle, on ? "On" : "Off", on, help).use;
+}
+
+static bool Push(const char* name, const char* verb, const char* help = NULL)
+{
+    static ImGuiID lastId = 0;
+    static double  lastTime = -10.0;
+    const ImGuiID id = ImHashStr(name);
+    const bool done = id == lastId && ImGui::GetTime() - lastTime < 0.8;
+    if (!Row(name, Kind::Push, done ? "Done" : verb, done, help).use) return false;
+    lastId = id;
+    lastTime = ImGui::GetTime();
+    return true;
+}
+
+// Returns -1, 0 or 1.
+static int Step(const char* name, const char* value, const char* help = NULL)
+{
+    return Row(name, Kind::Step, value, false, help).step;
+}
+
+// Steps through fixed choices. True when changed.
+static bool Choice(const char* name, int& current, const char* const* names, int count,
+                   const char* help = NULL)
+{
+    const int step = Step(name, names[current], help);
+    current = (current + step + count) % count;
+    return step != 0;
+}
+
+// ---- What is switched on, and remembering it ----
+
+static struct {
+    unsigned flags = 0;           // CheatFlag
+    unsigned bits = 0;            // PLAYER_*
+    int  taken = 2, dealt = 2;    // damage, in halves
+    bool halt = false;
+    int  where = 0;               // new vehicles: 0 in front, 1 garage
+    int  away = 1;                // index in METRES
+} M;
+
+static const int METRES[] = { 5, 8, 12, 20, 30 };
+
+struct RememberedFlag { unsigned mask; bool Settings::*value; };
+static const RememberedFlag FLAGS[] = {
+    { FLAG_SPRINT,         &Settings::sprint },
+    { FLAG_AMMO,           &Settings::ammo },
+    { FLAG_UNLIMITED_CLIP, &Settings::noReload },
+    { FLAG_BLOODY_MESS,    &Settings::bloodyMess },
+    { FLAG_VEHICLE_NO_DMG, &Settings::vehicleNoDamage },
+};
+static const RememberedFlag BITS[] = {
+    { PLAYER_INVULNERABLE, &Settings::godMode },
+    { PLAYER_NEVER_DIE,    &Settings::neverDie },
+};
+
+static std::string g_saved; // the settings file as last read or written
+
+static Settings Current()
+{
+    Settings s;
+    for (const RememberedFlag& f : FLAGS) s.*f.value = (M.flags & f.mask) != 0;
+    for (const RememberedFlag& b : BITS)  s.*b.value = (M.bits & b.mask) != 0;
+    s.haltNotoriety = M.halt;
+    s.toGarage = M.where == 1;
+    s.distance = METRES[M.away];
+    s.damageTaken = M.taken * 0.5f;
+    s.damageDealt = M.dealt * 0.5f;
+    s.cheats = ReadWantedCheats();
+    return s;
+}
+
+void StartMenu()
+{
+    const Settings s = LoadSettings();
+    for (const RememberedFlag& f : FLAGS)
+        if (s.*f.value) { M.flags |= f.mask; PostCommand(Command::CheatFlagOn, (int)f.mask); }
+    for (const RememberedFlag& b : BITS)
+        if (s.*b.value) { M.bits |= b.mask; PostCommand(Command::PlayerBitOn, (int)b.mask); }
+    if (s.haltNotoriety) { M.halt = true; PostCommand(Command::HaltNotorietyOn); }
+    M.taken = (int)(s.damageTaken * 2.0f + 0.5f);
+    M.dealt = (int)(s.damageDealt * 2.0f + 0.5f);
+    if (M.taken != 2) PostCommand(Command::DamageTaken, 0, M.taken * 0.5f);
+    if (M.dealt != 2) PostCommand(Command::DamageDealt, 0, M.dealt * 0.5f);
+    M.where = s.toGarage ? 1 : 0;
+    for (int i = 0; i < IM_ARRAYSIZE(METRES); ++i)
+        if (METRES[i] == s.distance) M.away = i;
+    SetWantedCheats(s.cheats);
+    g_saved = FormatSettings(Current());
+}
+
+void SaveMenuIfChanged()
+{
+    const Settings now = Current();
+    const std::string text = FormatSettings(now);
+    if (text == g_saved) return;
+    g_saved = text;
+    SaveSettings(now);
+}
+
+// ---- Sections ----
+
+static void FlagToggle(const char* name, unsigned mask, const char* help = NULL)
+{
+    unsigned& flags = M.flags;
+    if (!Toggle(name, (flags & mask) != 0, help)) return;
+    flags ^= mask;
+    PostCommand((flags & mask) ? Command::CheatFlagOn : Command::CheatFlagOff, (int)mask);
+}
+
+static void BitToggle(const char* name, unsigned mask, const char* help = NULL)
+{
+    unsigned& bits = M.bits;
+    if (!Toggle(name, (bits & mask) != 0, help)) return;
+    bits ^= mask;
+    PostCommand((bits & mask) ? Command::PlayerBitOn : Command::PlayerBitOff, (int)mask);
+}
+
+static void Multiplier(const char* name, Command command, int& halves, int maxHalves)
+{
+    char text[8];
+    snprintf(text, sizeof(text), "x%.1f", halves * 0.5f);
+    const int step = Step(name, text, "x1.0 is normal");
+    if (!step) return;
+    halves = (halves + step + maxHalves + 1) % (maxHalves + 1);
+    PostCommand(command, 0, halves * 0.5f);
+}
+
+static int FindCheat(const std::vector<GameCheat>& cheats, const char* name)
+{
+    for (int i = 0; i < (int)cheats.size(); ++i)
+        if (cheats[i].name == name && cheats[i].usable) return i;
+    return -1;
+}
+
+static void CheatToggle(const std::vector<GameCheat>& cheats, const char* name, const char* help = NULL)
+{
+    const int i = FindCheat(cheats, name);
+    if (i < 0) return;
+    if (Toggle(name, cheats[i].on, help))
+        PostCommand(cheats[i].on ? Command::GameCheatOff : Command::GameCheatOn, i);
+}
+
+// One of several cheats, or none of them.
+static void CheatChoice(const char* name, const std::vector<GameCheat>& cheats,
+                        const std::vector<int>& options, const char* none, const char* help)
+{
+    if (options.empty()) return;
+    const int count = (int)options.size() + 1; // 0 = none
+    int active = 0;
+    for (int k = 1; k < count; ++k)
+        if (cheats[options[k - 1]].on) active = k;
+    const int step = Step(name, active ? cheats[options[active - 1]].name.c_str() : none, help);
+    if (!step) return;
+    if (active) PostCommand(Command::GameCheatOff, options[active - 1]);
+    const int next = (active + step + count) % count;
+    if (next) PostCommand(Command::GameCheatOn, options[next - 1]);
+}
+
+static void CheatList(const std::vector<GameCheat>& cheats, CheatKind kind, const char* verb,
+                      float spawnDistance = 0.0f)
+{
+    for (int i = 0; i < (int)cheats.size(); ++i)
+        if (cheats[i].kind == kind && cheats[i].usable && Push(cheats[i].label.c_str(), verb))
+            PostCommand(Command::GameCheatOn, i, spawnDistance);
+}
+
+static void DrawPlayer(const std::vector<GameCheat>& cheats)
+{
+    BitToggle("God mode", PLAYER_INVULNERABLE, "No damage at all");
+    BitToggle("Never die", PLAYER_NEVER_DIE, "You take damage but survive it");
+    FlagToggle("Infinite sprint", FLAG_SPRINT);
+    FlagToggle("Pratfalls", FLAG_PRATFALLS, "Click with fists out to fall over");
+    if (Push("Refill health", "Refill")) PostCommand(Command::RefillHealth);
+    Multiplier("Damage taken", Command::DamageTaken, M.taken, 10);
+    Multiplier("Damage dealt", Command::DamageDealt, M.dealt, 20);
+    std::vector<int> sizes;
+    for (const char* name : { "Tiny Player", "Giant Player" }) {
+        const int i = FindCheat(cheats, name);
+        if (i >= 0) sizes.push_back(i);
+    }
+    CheatChoice("Player size", cheats, sizes, "Normal", NULL);
+    static const int CASH[] = { 10000, 100000, 1000000 };
+    static const char* const CASH_NAMES[] = { "Cash $10,000", "Cash $100,000", "Cash $1,000,000" };
+    for (int i = 0; i < 3; ++i)
+        if (Push(CASH_NAMES[i], "Add", "The game stops at $20,000,000")) PostCommand(Command::AddCash, CASH[i]);
+}
+
+static void DrawWeapons(const std::vector<GameCheat>& cheats)
+{
+    FlagToggle("Infinite ammo", FLAG_AMMO, "Grenades too");
+    FlagToggle("No reload", FLAG_UNLIMITED_CLIP);
+    FlagToggle("One-hit kills", FLAG_GOLDEN_GUN);
+    FlagToggle("Bloody mess", FLAG_BLOODY_MESS);
+    CheatList(cheats, CheatKind::Weapon, "Give");
+}
+
+static void DrawVehicles(const std::vector<GameCheat>& cheats)
+{
+    static const char* const HELP = "Your current vehicle and every one you get into";
+    FlagToggle("No damage", FLAG_VEHICLE_NO_DMG, HELP);
+    FlagToggle("Smash", FLAG_VEHICLE_SMASH, HELP);
+    static const char* const WHERE[] = { "In front", "Garage" };
+    // In step with METRES.
+    static const char* const AWAY[] = { "5 m", "8 m", "12 m", "20 m", "30 m" };
+    Choice("Deliver to", M.where, WHERE, 2);
+    if (M.where == 0) Choice("Distance", M.away, AWAY, 5, "Step aside before spawning a second one");
+    CheatList(cheats, CheatKind::Vehicle, M.where == 0 ? "Spawn" : "Store",
+              M.where == 0 ? (float)METRES[M.away] : 0.0f);
+}
+
+static void DrawWorld(const std::vector<GameCheat>& cheats)
+{
+    std::vector<int> weather;
+    for (int i = 0; i < (int)cheats.size(); ++i)
+        if (cheats[i].kind == CheatKind::Weather && cheats[i].usable && cheats[i].toggle) weather.push_back(i);
+    CheatChoice("Weather", cheats, weather, "Game", "Game = no override");
+
+    const int clock = ReadClock();
+    char text[8] = "--:--";
+    if (clock >= 0) snprintf(text, sizeof(text), "%02d:%02d", clock / 60 % 24, clock % 60);
+    const TimeStage stage = ReadTimeStage();
+    static char help[40];
+    snprintf(help, sizeof(help), stage.count ? "Part of the day %d of %d" : "", stage.index + 1, stage.count);
+    if (const int step = Step("Time of day", text, help)) PostCommand(Command::StepTimeStage, step);
+
+    static const char* const PEDS[] = { "Normal", "Zombies", "Mascots", "Pimps and hos" };
+    static int peds = 0;
+    if (Choice("Pedestrians", peds, PEDS, 4, "Only for new ones")) PostCommand(Command::PedType, peds);
+    CheatToggle(cheats, "Low Gravity");
+    CheatToggle(cheats, "Raining Peds");
+}
+
+static void DrawNotoriety()
+{
+    bool& halt = M.halt;
+    if (Toggle("Halt gain", halt, "Notoriety can fall but not rise")) {
+        halt = !halt;
+        PostCommand(halt ? Command::HaltNotorietyOn : Command::HaltNotorietyOff);
+    }
+    static const char* const GROUPS[] = { "Luchadores", "Deckers", "Morningstar", "Police" };
+    for (int i = 0; i < 4; ++i) {
+        const int level = ReadNotorietyLevel(i);
+        char text[8] = "-";
+        if (level >= 0) snprintf(text, sizeof(text), "%d", level);
+        const int next = level + Step(GROUPS[i], text);
+        if (level >= 0 && next != level && next >= 0 && next <= 5)
+            PostCommand(Command::SetNotoriety, i, (float)next);
+    }
+    if (Push("Clear all", "Clear"))
+        for (int i = 0; i < 4; ++i) PostCommand(Command::SetNotoriety, i, 0.0f);
+}
+
+// Already in another section, by the same effect.
+static bool HasOwnRow(const std::string& name)
+{
+    for (const char* n : { "Super Sprint", "Rated M++", "Golden Gun", "Unlimited Ammo", "Unlimited Clip",
+                           "Low Gravity", "Raining Peds", "Tiny Player", "Giant Player", "TOD Cycle" })
+        if (name == n) return true;
+    return false;
+}
+
+static const char* CheatHelp(const std::string& name)
+{
+    static const char* const notes[][2] = {
+        { "Michael Bay Mode", "Super explosions" },
+        { "Fixer Up",         "Repairs your vehicle" },
+        { "Cash Money",       "+$100,000" },
+        { "R-E-S-P-E-C-T",    "+100,000 respect" },
+        { "Anger Cops",       "+1 police level" },
+        { "Anger Gangs",      "+1 gang level" },
+        { "No Cops",          "Clears police notoriety" },
+        { "No Gangs",         "Clears gang notoriety" },
+    };
+    for (const auto& n : notes)
+        if (name == n[0]) return n[1];
+    return NULL;
+}
+
+static void DrawMore(const std::vector<GameCheat>& cheats)
+{
+    for (int i = 0; i < (int)cheats.size(); ++i) {
+        const GameCheat& c = cheats[i];
+        if (c.kind != CheatKind::Other || !c.usable || HasOwnRow(c.name)) continue;
+        if (c.toggle) {
+            if (Toggle(c.name.c_str(), c.on, CheatHelp(c.name)))
+                PostCommand(c.on ? Command::GameCheatOff : Command::GameCheatOn, i);
+        } else if (Push(c.name.c_str(), "Use", CheatHelp(c.name))) {
+            PostCommand(Command::GameCheatOn, i);
+        }
+    }
+}
+
+// ---- Frame ----
+
+static void SelectSection(int section)
+{
+    L.section = (section + SECTIONS) % SECTIONS;
+    L.search.clear();
+}
+
+static void ReadInput(bool focused)
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    L.mouseMoved = io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f;
+    L.click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+    if (PadBusy()) L.pad = true;
+    else if (L.mouseMoved || L.click) L.pad = false;
+    L.enter = Pressed(VK_RETURN, focused);
+    L.step = (int)Pressed(VK_RIGHT, focused, true) - (int)Pressed(VK_LEFT, focused, true);
+    const int page = (int)Pressed(VK_NEXT, focused) + (int)Pressed(VK_TAB, focused)
+                   - (int)Pressed(VK_PRIOR, focused);
+    if (page) SelectSection(L.section + page);
+
+    // Typing searches the section.
+    const size_t before = L.search.size();
+    const bool combo = focused && ((GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_CONTROL)) & 0x8000);
+    for (int key = '0'; key <= 'Z'; ++key) {
+        if (key > '9' && key < 'A') continue;
+        if (Pressed(key, focused) && !combo && L.search.size() < 16) L.search += (char)key;
+    }
+    if (Pressed(VK_SPACE, focused) && !L.search.empty() && L.search.size() < 16) L.search += ' ';
+    if (Pressed(VK_BACK, focused, true) && !L.search.empty()) L.search.pop_back();
+
+    int& selected = L.selected[L.section];
+    int& first = L.first[L.section];
+    if (L.search.size() != before) {
+        selected = first = 0;
+        L.pad = false;
+    }
+
+    // Counts are from the last frame this section was drawn.
+    const int count = L.count[L.section];
+    const int move = (int)Pressed(VK_DOWN, focused, true) - (int)Pressed(VK_UP, focused, true);
+    if (move && count > 0) {
+        selected = (selected + move + count) % count;
+        if (selected < first) first = selected;
+        if (selected >= first + VISIBLE) first = selected - VISIBLE + 1;
+    }
+    if (io.MouseWheel != 0.0f) {
+        first -= (int)(io.MouseWheel * 3.0f);
+        L.mouseMoved = true; // the row under the mouse changed
+    }
+    const int last = count > VISIBLE ? count - VISIBLE : 0;
+    if (count > 0 && first > last) first = last;
+    if (first < 0) first = 0;
+    if (io.MouseWheel != 0.0f) {
+        if (selected < first) selected = first;
+        if (selected >= first + VISIBLE) selected = first + VISIBLE - 1;
+    }
+}
+
+static bool ArrowButton(float x, float y, float size)
+{
+    const float half = 17 * g_scale;
+    const ImVec2 a(x - half, y - half), b(x + half, y + half), m = ImGui::GetIO().MousePos;
+    const bool over = m.x >= a.x && m.x < b.x && m.y >= a.y && m.y < b.y;
+    L.draw->AddRectFilled(a, b, over ? GOLD_TOP : GOLD);
+    Triangle(x, y, size * g_scale, INK);
+    return over && L.click;
+}
+
+// The game's background is tilted by 15 degrees, marks included.
+static const float TILT_COS = 0.965926f, TILT_SIN = 0.258819f;
+
+// Along the tilted lines (u, to the right) and across them (v, down).
+static ImVec2 Tilted(const ImVec2& at, float u, float v)
+{
+    return ImVec2(at.x + u * TILT_COS + v * TILT_SIN, at.y - u * TILT_SIN + v * TILT_COS);
+}
+
+static void Mark(const MenuPicture& picture, const ImVec2& at, float height, float strength)
+{
+    const float h = height * 0.5f;
+    if (picture.texture) {
+        const float w = h * picture.aspect;
+        L.draw->AddImageQuad(picture.texture, Tilted(at, -w, -h), Tilted(at, w, -h),
+                             Tilted(at, w, h), Tilted(at, -w, h), ImVec2(0, 0), ImVec2(1, 0),
+                             ImVec2(1, 1), ImVec2(0, 1), IM_COL32(255, 255, 255, (int)(16 * strength)));
+        return;
+    }
+    const float w = h * 0.64f;
+    L.draw->AddQuad(Tilted(at, 0, -h), Tilted(at, w, 0), Tilted(at, 0, h), Tilted(at, -w, 0),
+                    IM_COL32(190, 150, 230, (int)(26 * strength)), 1.5f * g_scale);
+    L.draw->AddQuadFilled(Tilted(at, 0, -h / 2), Tilted(at, w / 2, 0), Tilted(at, 0, h / 2),
+                          Tilted(at, -w / 2, 0), IM_COL32(190, 150, 230, (int)(16 * strength)));
+}
+
+// As the game's bg_saints.vint_doc: 75 units in 10 seconds, up along the tilt.
+// Spacing and mark size are those of the game's tile, ui_sr3_bg_tile.
+static void DrawPattern(const MenuArt& art)
+{
+    const float S = g_scale;
+    const float apart = 75.0f, line = 37.5f, height = 37.0f;
+    // Two lines later the pattern repeats, so the jump back is not visible.
+    const float scroll = (float)fmod(ImGui::GetTime() * 7.5, 2.0 * line);
+    const ImVec2 origin(L.right, 0);
+
+    for (int n = -5; n * line < 780.0f; ++n) {
+        const int kind = n & 1;
+        const MenuPicture& picture = art.marks[kind].texture ? art.marks[kind] : art.marks[!kind];
+        for (int k = -11; k <= 1; ++k) {
+            const float u = k * apart + (kind ? apart * 0.5f : 0.0f);
+            const ImVec2 at = Tilted(origin, u * S, (n * line - scroll) * S);
+            if (at.y < -30 * S || at.y > L.bottom + 30 * S) continue;
+            // Fade out towards the slanted edge instead of being cut by it.
+            const float room = (at.x - EdgeAt(at.y) - 32 * S) / (24 * S);
+            if (room > 0.0f) Mark(picture, at, height * S, room < 1.0f ? room : 1.0f);
+        }
+    }
+}
+
+static void DrawPanel(const MenuArt& art)
+{
+    const float S = g_scale, top = EdgeAt(0), bottom = EdgeAt(L.bottom), strip = 11 * S;
+    const float over = 2.0f; // past the screen, so its smoothed border is not visible
+    L.draw->AddQuadFilled(ImVec2(top, -over), ImVec2(L.right + over, -over),
+                          ImVec2(L.right + over, L.bottom + over), ImVec2(bottom, L.bottom + over), PANEL);
+    DrawPattern(art);
+    L.draw->AddQuadFilled(ImVec2(top, -over), ImVec2(top + strip, -over),
+                          ImVec2(bottom + strip, L.bottom + over), ImVec2(bottom, L.bottom + over), GOLD);
+}
+
+static void DrawHeader(const MenuPicture& logo)
+{
+    const float S = g_scale, end = L.right - RIGHT * S;
+    const float x = EdgeAt(80 * S) + 36 * S;
+    float room = end - x;
+    if (logo.texture) {
+        float w = 84 * S * logo.aspect, h = 84 * S;
+        if (w > 120 * S) { w = 120 * S; h = w / logo.aspect; }
+        const float y = 54 * S;
+        L.draw->AddImage(logo.texture, ImVec2(end - w, y - h / 2), ImVec2(end, y + h / 2));
+        room -= w + 14 * S;
+    }
+    Text(g_small, x, 30 * S, DIM, "THE THIRD WHEEL", room);
+
+    const std::string title = Upper(SECTION_NAMES[L.section]);
+    float size = g_heading->FontSize;
+    const float width = Width(g_heading, size, title.c_str());
+    if (width > room) size *= room / width;
+    const ImVec2 at(x, floorf(74 * S - size * 0.5f));
+    L.draw->AddText(g_heading, size, ImVec2(at.x + 3 * S, at.y + 3 * S), SHADOW, title.c_str());
+    const int from = L.draw->VtxBuffer.Size;
+    L.draw->AddText(g_heading, size, at, IM_COL32_WHITE, title.c_str());
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(L.draw, from, L.draw->VtxBuffer.Size,
+        ImVec2(at.x, at.y + size * 0.2f), ImVec2(at.x, at.y + size * 0.8f), GOLD_TOP, GOLD_LOW);
+
+    const float y = 134 * S;
+    char text[48];
+    if (L.search.empty())
+        snprintf(text, sizeof(text), "%d / %d   %s", L.section + 1, SECTIONS,
+                 L.pad ? "LB / RB" : "TYPE TO SEARCH");
+    else
+        snprintf(text, sizeof(text), "SEARCH: %s_", L.search.c_str());
+    Text(g_small, x, y, L.search.empty() ? DIM : GOLD_TOP, text, end - 84 * S - x);
+    int go = 0;
+    if (ArrowButton(end - 55 * S, y, -13)) go = -1;
+    if (ArrowButton(end - 17 * S, y, 13)) go = 1;
+    if (go) SelectSection(L.section + go);
+}
+
+static void DrawFooter()
+{
+    const float S = g_scale, end = L.right - RIGHT * S;
+    const float x = EdgeAt(L.bottom) + 34 * S;
+    if (L.help) Text(g_small, x, 662 * S, GOLD_TOP, L.help, end - x);
+
+    const int flag = ReadSaveFlag();
+    const char* status = flag == 1 ? "SAVE: MARKED AS CHEATED" : flag == 0 ? "SAVE: CLEAN" : "SAVE: UNKNOWN";
+    Text(g_small, x, 692 * S, flag == 1 ? IM_COL32(255, 110, 110, 255) : LIGHT, status, 230 * S);
+    Text(g_small, end - 160 * S, 692 * S, DIM, L.pad ? "B: CLOSE" : "INSERT: CLOSE", 160 * S, 1.0f);
+}
+
+static void DrawScrollbar()
+{
+    const int count = L.count[L.section];
+    if (count <= VISIBLE) return;
+    const float S = g_scale, x = L.right - 9 * S;
+    const float top = LIST_TOP * S, height = (VISIBLE * ROW_STEP - (ROW_STEP - ROW)) * S;
+    const float thumb = ImMax(height * VISIBLE / count, 24 * S);
+    const float y = top + (height - thumb) * L.first[L.section] / (count - VISIBLE);
+    L.draw->AddRectFilled(ImVec2(x, top), ImVec2(x + 4 * S, top + height), IM_COL32(255, 255, 255, 30));
+    L.draw->AddRectFilled(ImVec2(x, y), ImVec2(x + 4 * S, y + thumb), GOLD);
+}
+
+void DrawMenu(bool focused, const MenuArt& art)
+{
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(screen);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::Begin("The Third Wheel", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground
+        | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
+    L.draw = ImGui::GetWindowDrawList();
+    L.right = screen.x;
+    L.bottom = screen.y;
+    L.index = 0;
+    L.help = NULL;
+
+    ReadInput(focused);
+    DrawPanel(art);
+    DrawHeader(art.header);
+
+    const std::vector<GameCheat> cheats = ReadGameCheats();
+    const int section = L.section;
+    const bool coop = IsCoop();
+    if (!coop) switch (section) {
+    case PLAYER:    DrawPlayer(cheats); break;
+    case WEAPONS:   DrawWeapons(cheats); break;
+    case VEHICLES:  DrawVehicles(cheats); break;
+    case WORLD:     DrawWorld(cheats); break;
+    case NOTORIETY: DrawNotoriety(); break;
+    case MORE:      DrawMore(cheats); break;
+    }
+    L.count[section] = L.index;
+    if (L.selected[section] >= L.index) L.selected[section] = L.index ? L.index - 1 : 0;
+    if (!L.index)
+        Text(g_body, EdgeAt(LIST_TOP * g_scale) + 34 * g_scale, (LIST_TOP + 20) * g_scale, DIM,
+             coop ? "OFF IN CO-OP" : L.search.empty() ? "NOT LOADED YET" : "NOTHING FOUND", 300 * g_scale);
+    DrawScrollbar();
+    DrawFooter();
+    ImGui::End();
+    ImGui::PopStyleVar();
+}

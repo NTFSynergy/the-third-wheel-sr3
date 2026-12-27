@@ -1,0 +1,162 @@
+# The Third Wheel
+
+An unofficial in-game cheat menu for the original 2011 *Saints Row: The Third*
+(`SaintsRowTheThird_DX11.exe`, 32-bit, DirectX 11). Free, open source, and it works
+with keyboard, mouse and Xbox controllers.
+
+**It does not mark your save as cheated.** The menu runs the game's cheat functions
+without the step that marks the session. Achievements can probably still unlock.
+Back up your saves anyway.
+
+Not affiliated with Volition, Deep Silver or Plaion. No game files are included; you
+need your own copy of the game.
+
+## Which game version
+
+The Steam version, with `SaintsRowTheThird_DX11.exe` (tested with the file whose MD5 is
+`7d63affe27488f36322cc9d8b78d5981`). The mod uses fixed addresses, so at start it
+checks that the game's code is what it expects. If it is not, the mod does nothing and
+writes the reason to `TheThirdWheel.log`.
+
+Other releases, such as GOG, have not been tried. *The Third Remastered* and the
+DirectX 9 exe do not work.
+
+## Install
+
+1. Put the 32-bit `dinput8.dll` of the
+   [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/)
+   next to the game exe.
+2. Copy the `scripts` folder from the download next to the game exe.
+3. Start the game in DirectX 11 mode and press Insert.
+
+To uninstall, delete `scripts\TheThirdWheel.asi`, `.ini` and `.log`.
+
+## Controls
+
+| Action | Keyboard | Controller (XInput) |
+|---|---|---|
+| Open / close | Insert | L3 + R3 / B |
+| Move, change a value | Arrows | D-pad or left stick |
+| Use, switch on or off | Enter | A |
+| Change section | PageUp / PageDown | LB / RB |
+| Search the section | Type; Backspace deletes | - |
+
+The mouse works for everything except search.
+
+## What it can do
+
+| Section | Contents |
+|---|---|
+| Player | God mode, never die, sprint, pratfalls, health, damage, size, cash |
+| Weapons | Ammo, reload, one-hit kills, bloody mess, every weapon in the game's cheat list |
+| Vehicles | No damage, smash, every vehicle in the cheat list, in front of you or in the garage |
+| World | Weather, time of day, pedestrian types, low gravity, raining peds |
+| Notoriety | Stop it rising, or set the level per gang and for the police |
+| More cheats | The rest of the game's cheat list |
+
+The mod is for single player. In co-op it switches its cheats off and the menu says
+so. That part has not been tested with a second player yet.
+
+## Settings
+
+`scripts\TheThirdWheel.ini` remembers what is switched on and where vehicles are
+delivered. Remembered cheats come back a few seconds after the player appears, also
+after loading a save. Delete the file to start with everything off.
+
+Not remembered: pratfalls, one-hit kills, vehicle smash, pedestrian types, low
+gravity, raining peds, player size, notoriety levels, time of day.
+
+## Reporting a problem
+
+Open an issue, say what you did, and attach `scripts\TheThirdWheel.log`. It is written
+new at every start, so copy it before starting the game again.
+
+## Build it yourself (Windows)
+
+Needs Visual Studio with the C++ tools, CMake and Git.
+
+```bat
+cmake -S . -B build -A Win32
+cmake --build build --config Release
+```
+
+The result is `build\Release\TheThirdWheel.asi`.
+
+The menu can show a header logo and two background marks. They are not in this
+repository; put `logo.png`, `mark_st.png` and `mark_fleur.png` into `assets\` before
+the first command to build them in. Without them the menu draws diamonds.
+
+## How it was made
+
+The starting points were the game's own cheat system and the community's Cheat Engine
+table. The functions behind them were found by taking apart the 2011 exe with Ghidra,
+and the menu was written from scratch.
+
+Most of the code was written by Claude, Anthropic's AI, directed and tested in the
+game by NTFSynergy.
+
+## Licence
+
+GNU GPL version 3 or later, with a permission to combine it with the game. See
+[COPYRIGHT.md](COPYRIGHT.md) and [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+
+## Saints Hall of Fame
+
+Nobody takes over Steelport alone.
+
+### The founders
+
+- **Volition**, for Saints Row: The Third, and for leaving a complete cheat system in
+  it that was just waiting for a better menu.
+- **Deep Silver**, who published it and kept the Saints in business.
+- **[SatouTatsuhiro22](https://www.nexusmods.com/saintsrow3remaster/mods/58)**, for the
+  Saints Command Menu, the inspiration for having a menu like this in the 2011 game. If
+  you play the Remastered, that is the menu you want.
+
+### In memory of IdolNinja
+
+**Mike "IdolNinja" Watson** (1971-2021) made Gentlemen of the Row for Saints Row 2 and
+Gentlemen of Steelport for The Third, and was at the heart of the Saints Row modding
+community. Volition made him its community manager, and he led the work on the Saints
+Row 2 patch until the end. His guides to the game's files are still where you start.
+Every Saints Row mod owes him something, this one included.
+
+### The crew that runs inside the game
+
+- **[ThirteenAG](https://github.com/ThirteenAG/Ultimate-ASI-Loader)**, for the Ultimate
+  ASI Loader. Without it nothing here gets through the door.
+- **[Omar Cornut (ocornut)](https://github.com/ocornut/imgui)** and the Dear ImGui
+  contributors, for the library that draws the menu.
+- **[Sean Barrett](https://github.com/nothings/stb)**, for the stb libraries inside Dear
+  ImGui, which turn the font into pixels.
+- **[Tsuda Kageyu](https://github.com/TsudaKageyu/minhook)**, for MinHook, which lets the
+  menu step in between the game and its own functions.
+- **Vyacheslav Patkov**, for the Hacker Disassembler Engine inside MinHook.
+- **[GUST e-foundry](https://www.gust.org.pl/projects/e-foundry)** (B. Jackowski, J. M.
+  Nowacki and others), for TeX Gyre Adventor, the font of the menu.
+
+### The safecrackers
+
+- **[The Ghidra team at the NSA](https://github.com/NationalSecurityAgency/ghidra)**, for
+  the tool that opened up the exe. Most of what is known here came out of it.
+- **Skooma** and **Cielos**, for their Cheat Engine table for the 2011 game. It pointed to
+  the player's health and cash and to several of the cheat flags.
+- **[Eric "Dark Byte" Heijnen](https://www.cheatengine.org/)**, for Cheat Engine.
+- **Minimaul (Thomas Jepp)**, for the ThomasJepp.SaintsRow tools, which unpacked the
+  game's archives.
+- **scanti**, for the SR3 Texture Utilities, which opened the game's picture files.
+- **Gibbed**, for the Gibbed.SaintsRow3 tools, part of this project's toolbox from the
+  start.
+
+### The neighbourhood
+
+- Everyone at **[Saints Row Mods](https://www.saintsrowmods.com/forum/)**,
+  for years of guides on how the game's files work.
+- **The editors of the [Saints Row Wiki](https://saintsrow.fandom.com/)**, for the weapon
+  and cheat lists used as a cross-check.
+- **Microsoft**, for the Windows parts used here (Direct3D 11, XInput, the image reader),
+  and **Kitware**, for CMake.
+
+### The Boss
+
+- **Claude (Anthropic)**, for the code and for reading the disassembly.
