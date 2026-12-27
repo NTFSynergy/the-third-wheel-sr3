@@ -71,9 +71,9 @@ static bool Pressed(int key, bool focused, bool repeat = false)
 
 // ---- List of rows. One section is drawn per frame. ----
 
-enum Section { PLAYER, WEAPONS, VEHICLES, WORLD, NOTORIETY, MORE, SECTIONS };
+enum Section { PLAYER, WEAPONS, VEHICLES, WORLD, NOTORIETY, SECTIONS };
 static const char* const SECTION_NAMES[SECTIONS] = {
-    "Player", "Weapons", "Vehicles", "World", "Notoriety", "More cheats"
+    "Player", "Weapons", "Vehicles", "World", "Notoriety"
 };
 
 struct Action { int step; bool use; };
@@ -330,14 +330,6 @@ static int FindCheat(const std::vector<GameCheat>& cheats, const char* name)
     return -1;
 }
 
-static void CheatToggle(const std::vector<GameCheat>& cheats, const char* name, const char* help = NULL)
-{
-    const int i = FindCheat(cheats, name);
-    if (i < 0) return;
-    if (Toggle(name, cheats[i].on, help))
-        PostCommand(cheats[i].on ? Command::GameCheatOff : Command::GameCheatOn, i);
-}
-
 // One of several cheats, or none of them.
 static void CheatChoice(const char* name, const std::vector<GameCheat>& cheats,
                         const std::vector<int>& options, const char* none, const char* help)
@@ -362,6 +354,43 @@ static void CheatList(const std::vector<GameCheat>& cheats, CheatKind kind, cons
             PostCommand(Command::GameCheatOn, i, spawnDistance);
 }
 
+// The rest of the game's own cheats, each in the section it belongs to.
+static const struct { const char* name; const char* label; Section section; const char* help; } PLACES[] = {
+    { "R-E-S-P-E-C-T",      "Respect",            PLAYER,   "+100,000" },
+    { "All Weapons",        "All weapons",        WEAPONS,  NULL },
+    { "Michael Bay Mode",   "Michael Bay mode",   WEAPONS,  "Super explosions" },
+    { "Fixer Up",           "Repair",             VEHICLES, "Your current vehicle" },
+    { "InfiniteMass",       "Infinite mass",      VEHICLES, NULL },
+    { "No Hud",             "Hide HUD",           WORLD,    NULL },
+    { "Low Gravity",        "Low gravity",        WORLD,    NULL },
+    { "Elevator to Heaven", "Elevator to heaven", WORLD,    NULL },
+    { "Raining Peds",       "Raining peds",       WORLD,    NULL },
+    { "Ped War",            "Ped war",            WORLD,    NULL },
+    { "Evil Cars",          "Evil cars",          WORLD,    NULL },
+};
+
+// Names not listed above, for example from other mods, go to World.
+static void CheatRows(const std::vector<GameCheat>& cheats, Section section)
+{
+    for (int i = 0; i < (int)cheats.size(); ++i) {
+        const GameCheat& c = cheats[i];
+        if (c.kind != CheatKind::Other || !c.usable) continue;
+        if (c.name == "Tiny Player" || c.name == "Giant Player") continue; // Player size
+        const char* label = c.name.c_str();
+        const char* help = NULL;
+        Section place = WORLD;
+        for (const auto& p : PLACES)
+            if (c.name == p.name) { label = p.label; help = p.help; place = p.section; }
+        if (place != section) continue;
+        if (c.toggle) {
+            if (Toggle(label, c.on, help))
+                PostCommand(c.on ? Command::GameCheatOff : Command::GameCheatOn, i);
+        } else if (Push(label, "Use", help)) {
+            PostCommand(Command::GameCheatOn, i);
+        }
+    }
+}
+
 static void DrawPlayer(const std::vector<GameCheat>& cheats)
 {
     BitToggle("God mode", PLAYER_INVULNERABLE, "No damage at all");
@@ -381,6 +410,7 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
     static const char* const CASH_NAMES[] = { "Cash $10,000", "Cash $100,000", "Cash $1,000,000" };
     for (int i = 0; i < 3; ++i)
         if (Push(CASH_NAMES[i], "Add", "The game stops at $20,000,000")) PostCommand(Command::AddCash, CASH[i]);
+    CheatRows(cheats, PLAYER);
 }
 
 static void DrawWeapons(const std::vector<GameCheat>& cheats)
@@ -389,6 +419,7 @@ static void DrawWeapons(const std::vector<GameCheat>& cheats)
     FlagToggle("No reload", FLAG_UNLIMITED_CLIP);
     FlagToggle("One-hit kills", FLAG_GOLDEN_GUN);
     FlagToggle("Bloody mess", FLAG_BLOODY_MESS);
+    CheatRows(cheats, WEAPONS);
     CheatList(cheats, CheatKind::Weapon, "Give");
 }
 
@@ -397,6 +428,7 @@ static void DrawVehicles(const std::vector<GameCheat>& cheats)
     static const char* const HELP = "Your current vehicle and every one you get into";
     FlagToggle("No damage", FLAG_VEHICLE_NO_DMG, HELP);
     FlagToggle("Smash", FLAG_VEHICLE_SMASH, HELP);
+    CheatRows(cheats, VEHICLES);
     static const char* const WHERE[] = { "In front", "Garage" };
     // In step with METRES.
     static const char* const AWAY[] = { "5 m", "8 m", "12 m", "20 m", "30 m" };
@@ -432,8 +464,7 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
         M.freeze = !M.freeze;
         PostCommand(M.freeze ? Command::FreezeTimersOn : Command::FreezeTimersOff);
     }
-    CheatToggle(cheats, "Low Gravity");
-    CheatToggle(cheats, "Raining Peds");
+    CheatRows(cheats, WORLD);
 }
 
 static void DrawNotoriety()
@@ -454,46 +485,6 @@ static void DrawNotoriety()
     }
     if (Push("Clear all", "Clear"))
         for (int i = 0; i < 4; ++i) PostCommand(Command::SetNotoriety, i, 0.0f);
-}
-
-// Already in another section, by the same effect.
-static bool HasOwnRow(const std::string& name)
-{
-    for (const char* n : { "Super Sprint", "Rated M++", "Golden Gun", "Unlimited Ammo", "Unlimited Clip",
-                           "Low Gravity", "Raining Peds", "Tiny Player", "Giant Player", "TOD Cycle" })
-        if (name == n) return true;
-    return false;
-}
-
-static const char* CheatHelp(const std::string& name)
-{
-    static const char* const notes[][2] = {
-        { "Michael Bay Mode", "Super explosions" },
-        { "Fixer Up",         "Repairs your vehicle" },
-        { "Cash Money",       "+$100,000" },
-        { "R-E-S-P-E-C-T",    "+100,000 respect" },
-        { "Anger Cops",       "+1 police level" },
-        { "Anger Gangs",      "+1 gang level" },
-        { "No Cops",          "Clears police notoriety" },
-        { "No Gangs",         "Clears gang notoriety" },
-    };
-    for (const auto& n : notes)
-        if (name == n[0]) return n[1];
-    return NULL;
-}
-
-static void DrawMore(const std::vector<GameCheat>& cheats)
-{
-    for (int i = 0; i < (int)cheats.size(); ++i) {
-        const GameCheat& c = cheats[i];
-        if (c.kind != CheatKind::Other || !c.usable || HasOwnRow(c.name)) continue;
-        if (c.toggle) {
-            if (Toggle(c.name.c_str(), c.on, CheatHelp(c.name)))
-                PostCommand(c.on ? Command::GameCheatOff : Command::GameCheatOn, i);
-        } else if (Push(c.name.c_str(), "Use", CheatHelp(c.name))) {
-            PostCommand(Command::GameCheatOn, i);
-        }
-    }
 }
 
 // ---- Frame ----
@@ -717,7 +708,6 @@ void DrawMenu(bool focused, const MenuArt& art)
     case VEHICLES:  DrawVehicles(cheats); break;
     case WORLD:     DrawWorld(cheats); break;
     case NOTORIETY: DrawNotoriety(); break;
-    case MORE:      DrawMore(cheats); break;
     }
     L.count[section] = L.index;
     if (L.selected[section] >= L.index) L.selected[section] = L.index ? L.index - 1 : 0;

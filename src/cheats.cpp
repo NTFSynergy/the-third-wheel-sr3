@@ -273,16 +273,12 @@ static bool IsRemembered(unsigned char* exeBase, int index)
 {
     unsigned char* e = exeBase + CHEAT_TABLE_RVA + index * CHEAT_STRIDE;
     switch (At<unsigned>(e, E_ON) - (unsigned)(size_t)exeBase + BASE) {
-    case 0x006F6910: // pratfalls
-    case 0x006F68F0: // golden gun
-    case 0x006F9C70: // vehicle smash
-    case 0x006F84E0: case 0x006F8580: case 0x006F8620: // zombies, mascots, pimps and hos
     case 0x006F72F0: // low gravity
     case 0x006F6B50: // raining peds
     case 0x006F8320: case 0x006F8400: // giant and tiny player
         return false;
     }
-    return At<unsigned>(e, E_OFF) != 0;
+    return At<unsigned>(e, E_OFF) != 0 && g_list[index].kind != CheatKind::Duplicate;
 }
 
 static void Remember(const std::string& name, bool on)
@@ -300,6 +296,22 @@ static CheatKind KindOf(unsigned char* exeBase, unsigned on)
     case 0x006F6AB0: return CheatKind::Weather;
     case 0x006F6B10: return CheatKind::Weather; // Wrath of God, a thunderstorm
     case 0x006F77C0: return CheatKind::Vehicle;
+    case 0x006F68B0: // infinite sprint
+    case 0x006F6AA0: // infinite ammo
+    case 0x006F6B70: // no reload
+    case 0x006F68F0: // golden gun, one-hit kills
+    case 0x006F6BD0: // bloody mess
+    case 0x006F6910: // pratfalls
+    case 0x006F6B60: // never die
+    case 0x006F68C0: // god mode
+    case 0x006F9BE0: // vehicle no damage
+    case 0x006F9C70: // vehicle smash
+    case 0x006F84E0: case 0x006F8580: case 0x006F8620: // zombies, mascots, pimps and hos
+    case 0x006F6990: // next part of the day
+    case 0x006F7250: // cash
+    case 0x006F6770: case 0x006F67A0: // clear police, gang notoriety
+    case 0x006F6820: case 0x006F6870: // raise police, gang notoriety
+        return CheatKind::Duplicate;
     }
     return CheatKind::Other;
 }

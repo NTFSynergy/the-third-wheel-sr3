@@ -47,12 +47,11 @@ The mouse works for everything except search.
 
 | Section | Contents |
 |---|---|
-| Player | God mode, never die, sprint, pratfalls, health, damage, size, cash |
-| Weapons | Ammo, reload, one-hit kills, bloody mess, every weapon in the game's cheat list |
-| Vehicles | No damage, smash, every vehicle in the cheat list, in front of you or in the garage |
-| World | Weather, time of day, pedestrian types, low gravity, raining peds |
+| Player | God mode, never die, sprint, pratfalls, health, damage, size, cash, respect |
+| Weapons | Ammo, reload, one-hit kills, bloody mess, super explosions, every weapon in the game's cheat list |
+| Vehicles | No damage, smash, repair, infinite mass, every vehicle in the cheat list, in front of you or in the garage |
+| World | Weather, time of day, pedestrian types, protected allies, frozen timers, hidden HUD, low gravity, raining peds and the rest of the game's cheat list |
 | Notoriety | Stop it rising, or set the level per gang and for the police |
-| More cheats | The rest of the game's cheat list |
 
 The mod is for single player. In co-op it switches its cheats off and the menu says
 so. That part has not been tested with a second player yet.

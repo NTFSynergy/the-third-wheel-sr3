@@ -29,7 +29,8 @@ struct TimeStage { int index, count; };
 TimeStage ReadTimeStage();
 
 // The cheats the game loaded from cheats.xtbl, with their current state.
-enum class CheatKind { Other, Weapon, Weather, Vehicle };
+// Duplicate: the menu has its own switch for the same thing.
+enum class CheatKind { Other, Weapon, Weather, Vehicle, Duplicate };
 struct GameCheat {
     std::string name;  // from cheats.xtbl
     std::string label; // as the game shows it, or name
