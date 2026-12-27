@@ -13,3 +13,13 @@ bool PrepareVehicleCheat(float distance);
 
 // Tick thread, every tick.
 void UpdateVehicleCheat();
+
+// Tick thread. Handle of the vehicle the player is in or getting into.
+bool GetCurrentVehicle(unsigned (&handle)[2]);
+// Tick thread. Puts a vehicle in front of the player. False = it no longer exists.
+bool MoveVehicleHere(const unsigned (&handle)[2], float distance);
+
+// Changes to the vehicle the player is in. They end when the player gets out.
+enum class VehicleSetting { BulletproofGlass, NoFlipping, StrongTyres, EnginePower, Count };
+void SetVehicle(VehicleSetting which, float value); // switches: 0 or 1, power: 1 = normal
+void UpdateVehicle(bool coop);                      // every tick

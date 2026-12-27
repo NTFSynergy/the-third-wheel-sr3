@@ -7,9 +7,11 @@
 #include "cheats.h"
 #include "crime_hook.h"
 #include "protect.h"
+#include "teleport.h"
 #include "throttle.h"
 #include "timers.h"
 #include "vehicles.h"
+#include "world.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -59,6 +61,9 @@ static void Execute(const Request& r, unsigned char* base)
     case Command::FreezeTimersOff: FreezeTimers(false); break;
     case Command::ProtectAlliesOn:  ProtectAllies(true); break;
     case Command::ProtectAlliesOff: ProtectAllies(false); break;
+    case Command::SuperPowered: SetSuperPowered(r.i != 0); break;
+    case Command::World:        SetWorld((WorldSetting)r.i, r.f); break;
+    case Command::Vehicle:      SetVehicle((VehicleSetting)r.i, r.f); break;
     case Command::SetNotoriety: SetNotorietyLevel((unsigned)r.i, r.f); break;
     case Command::CheatFlagOn:  SetCheatFlag(base, (unsigned)r.i, true); break;
     case Command::CheatFlagOff: SetCheatFlag(base, (unsigned)r.i, false); break;
@@ -112,11 +117,15 @@ void RunTickBridge(unsigned char* exeBase)
     if (coop && !g_coop && g_haltOn) exeBase[HALT_BYTE_RVA] = exeBase[HALT_FLAG_RVA];
     SuspendTimers(coop);
     SuspendProtection(coop);
+    SuspendWorld(coop);
     UpdateProtection();
     g_coop = coop;
     UpdateVehicleCheat(); // before new requests
     for (const Request& r : pending) Execute(r, exeBase);
     ApplyCheats(exeBase);
+    UpdateWorld(exeBase);
+    UpdateVehicle(coop);
+    UpdateTeleport(exeBase, coop);
 
     // The game writes the byte when its own halt ends, so reapply every tick.
     if (g_haltOn && !coop) exeBase[HALT_BYTE_RVA] = 1;

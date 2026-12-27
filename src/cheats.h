@@ -72,6 +72,8 @@ void AddCash(int dollars);
 void SetGameCheat(unsigned char* exeBase, int index, bool on, float spawnDistance = 0.0f);
 unsigned char* GetCurrentPlayer(); // looked up this tick, may be null
 
+void SetSuperPowered(bool on); // the game's own mode for scripts
+
 static const unsigned PLAYER_INVULNERABLE = 0x20;
 static const unsigned PLAYER_NEVER_DIE    = 0x40;
 

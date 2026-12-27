@@ -1,4 +1,5 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
+#include <windows.h>
 #include <math.h>
 #include <string.h>
 #include "MinHook.h"
@@ -17,6 +18,7 @@ static const unsigned SET_HIDDEN_RVA  = 0x00A86930 - BASE; // as Lua vehicle_sho
 static const unsigned SET_MARK_RVA    = 0x00852800 - BASE; // object bit set while loading
 static const unsigned RELEASE_RVA     = 0x00BBA530 - BASE; // drops the cheat's asset request
 static const unsigned NULL_HANDLE_RVA = 0x011414D8 - BASE;
+static const unsigned SET_POWER_RVA   = 0x00ABAC20 - BASE; // as Lua vehicle_set_torque_multiplier
 
 // Cheat state: +0 stage (0 idle, 1 requested, 2 loading), +4 vehicle type,
 // +8 vehicle handle, +0x10 asset request.
@@ -25,11 +27,19 @@ static const unsigned D_STAGE = 0x00, D_TYPE = 0x04, D_HANDLE = 0x08, D_REQUEST 
 // Any game object: position at +0x40, then right, up and forward vectors.
 static const unsigned O_POSITION = 0x40, O_MATRIX = 0x4C, O_FORWARD = 0x64;
 
+static const unsigned P_VEHICLE = 0x16C0, P_VEHICLE_2 = 0x16D8; // handles in the player; second first
+
+// Vehicle fields, from the Lua functions vehicle_set_bulletproof_glass and so on.
+static const unsigned CAR_BITS_GLASS = 0x1D7A, BIT_GLASS = 0x10;
+static const unsigned CAR_BITS_FLIP  = 0x1D7D, BIT_NO_FLIP = 0x08;
+static const unsigned CAR_TYRES = 0x1544, T_DAMAGE = 0x1D4; // pointer, damage multiplier in it
+
 static const unsigned V_ENABLE_PHYSICS = 0x78; // vehicle vtable: (enable, activate)
 
 typedef unsigned char* (__cdecl *FindFn)(unsigned lo, unsigned hi, int);
 typedef void (__cdecl *TeleportFn)(void* vehicle, float x, float y, float z,
                                    const float* matrix, int, int);
+typedef void (__cdecl *SetPowerFn)(void* vehicle, float multiplier);
 typedef void (__cdecl *SetHiddenFn)(unsigned lo, unsigned hi, int hidden, int);
 typedef void (__cdecl *SetMarkFn)(void* object, int on);
 typedef void (__cdecl *ReleaseFn)(void* request);
@@ -40,24 +50,34 @@ template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)
 static unsigned char* g_base = nullptr;
 static float g_distance = 0.0f; // for the vehicle being built; 0 = garage
 
-static bool PlaceInFront(unsigned char* drop)
+static unsigned char* Find(const unsigned* handle)
+{
+    if (!handle[0] && !handle[1]) return nullptr;
+    return ((FindFn)(g_base + FIND_RVA))(handle[0], handle[1], 0);
+}
+
+static bool MoveInFront(unsigned char* vehicle, float distance)
 {
     unsigned char* player = GetCurrentPlayer();
-    const unsigned lo = At<unsigned>(drop, D_HANDLE), hi = At<unsigned>(drop, D_HANDLE + 4);
-    unsigned char* vehicle = (lo || hi) ? ((FindFn)(g_base + FIND_RVA))(lo, hi, 0) : nullptr;
     if (!player || !vehicle) return false;
-
     const float fx = At<float>(player, O_FORWARD), fz = At<float>(player, O_FORWARD + 8);
     const float length = sqrtf(fx * fx + fz * fz);
     if (!(length > 0.1f)) return false;
-    const float x = At<float>(player, O_POSITION) + fx / length * g_distance;
+    const float x = At<float>(player, O_POSITION) + fx / length * distance;
     const float y = At<float>(player, O_POSITION + 4) + 1.0f; // let it drop onto the ground
-    const float z = At<float>(player, O_POSITION + 8) + fz / length * g_distance;
+    const float z = At<float>(player, O_POSITION + 8) + fz / length * distance;
     float matrix[9];
     memcpy(matrix, player + O_MATRIX, sizeof(matrix));
-
     Log("vehicle: placing %p at %.1f %.1f %.1f", vehicle, x, y, z);
     ((TeleportFn)(g_base + TELEPORT_RVA))(vehicle, x, y, z, matrix, 1, 0);
+    return true;
+}
+
+static bool PlaceInFront(unsigned char* drop)
+{
+    const unsigned lo = At<unsigned>(drop, D_HANDLE), hi = At<unsigned>(drop, D_HANDLE + 4);
+    unsigned char* vehicle = Find(&At<unsigned>(drop, D_HANDLE));
+    if (!MoveInFront(vehicle, g_distance)) return false;
     // Undo what cheat_vehicle_build did to keep it out of sight while loading.
     ((SetHiddenFn)(g_base + SET_HIDDEN_RVA))(lo, hi, 0, 0);
     ((SetMarkFn)(g_base + SET_MARK_RVA))(vehicle, 0);
@@ -100,6 +120,89 @@ void UpdateVehicleCheat()
         Log("vehicle: the game could not create it");
         g_distance = 0.0f;
     }
+}
+
+bool GetCurrentVehicle(unsigned (&handle)[2])
+{
+    unsigned char* player = GetCurrentPlayer();
+    if (!player) return false;
+    memcpy(handle, player + P_VEHICLE_2, 8);
+    if (!handle[0] && !handle[1]) memcpy(handle, player + P_VEHICLE, 8);
+    return handle[0] || handle[1];
+}
+
+bool MoveVehicleHere(const unsigned (&handle)[2], float distance)
+{
+    return MoveInFront(Find(handle), distance);
+}
+
+// ---- The vehicle the player is in ----
+
+static float    g_want[(int)VehicleSetting::Count] = { 0.0f, 0.0f, 0.0f, 1.0f };
+static unsigned g_car[2] = {};      // the one that was changed
+static bool     g_glassSet, g_flipSet; // by us, so undone by us
+static float    g_tyresWas;            // 0 = not changed
+static bool     g_powerChanged = false;
+
+static void HoldBit(unsigned char& bits, unsigned bit, bool on, bool& ours)
+{
+    if (on && !(bits & bit)) { bits |= (unsigned char)bit; ours = true; }
+    if (!on && ours) { bits &= (unsigned char)~bit; ours = false; }
+}
+
+static float* TyreDamage(unsigned char* car)
+{
+    unsigned char* tyres = At<unsigned char*>(car, CAR_TYRES);
+    return tyres ? &At<float>(tyres, T_DAMAGE) : nullptr;
+}
+
+static void ApplyToCar(unsigned char* car, bool on)
+{
+    const auto wants = [on](VehicleSetting s) { return on && g_want[(int)s] != 0.0f; };
+    HoldBit(car[CAR_BITS_GLASS], BIT_GLASS, wants(VehicleSetting::BulletproofGlass), g_glassSet);
+    HoldBit(car[CAR_BITS_FLIP], BIT_NO_FLIP, wants(VehicleSetting::NoFlipping), g_flipSet);
+    if (float* tyres = TyreDamage(car)) {
+        if (wants(VehicleSetting::StrongTyres)) {
+            if (g_tyresWas == 0.0f) g_tyresWas = *tyres;
+            *tyres = 0.001f;
+        } else if (g_tyresWas != 0.0f) {
+            *tyres = g_tyresWas;
+            g_tyresWas = 0.0f;
+        }
+    }
+    // Not every tick. The game skips it while the vehicle is still loading.
+    static ULONGLONG next = 0;
+    const float power = on ? g_want[(int)VehicleSetting::EnginePower] : 1.0f;
+    if ((power != 1.0f && GetTickCount64() >= next) || (power == 1.0f && g_powerChanged)) {
+        ((SetPowerFn)(g_base + SET_POWER_RVA))(car, power);
+        g_powerChanged = power != 1.0f;
+        next = GetTickCount64() + 500;
+    }
+}
+
+void SetVehicle(VehicleSetting which, float value)
+{
+    static const char* const NAMES[] = { "bulletproof glass", "no flipping", "strong tyres", "engine power" };
+    if (which >= VehicleSetting::Count || !(value >= 0.0f && value <= 10.0f)) return;
+    g_want[(int)which] = value;
+    Log("vehicle, %s: %.1f", NAMES[(int)which], value);
+}
+
+void UpdateVehicle(bool coop)
+{
+    if (!g_base) return;
+    unsigned now[2] = {};
+    if (coop || !GetCurrentVehicle(now)) now[0] = now[1] = 0;
+    if (memcmp(now, g_car, sizeof(now)) != 0) {
+        if (unsigned char* old = Find(g_car)) ApplyToCar(old, false);
+        g_car[0] = g_car[1] = 0;
+        g_powerChanged = g_glassSet = g_flipSet = false;
+        g_tyresWas = 0.0f;
+        unsigned char* car = Find(now);
+        if (!car) return;
+        memcpy(g_car, now, sizeof(now));
+    }
+    if (unsigned char* car = Find(g_car)) ApplyToCar(car, true);
 }
 
 void StartVehicleHook(unsigned char* exeBase)

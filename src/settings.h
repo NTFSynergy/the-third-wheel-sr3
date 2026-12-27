@@ -6,15 +6,19 @@
 // What the mod remembers between game starts, in an .ini file next to the .asi.
 // Deliberately left out: pratfalls, one-hit kills, vehicle smash, pedestrian
 // types, low gravity, raining peds, player size, notoriety levels, time of day,
-// freezing timers.
+// freezing timers, super powered, engine power, traffic, patrols, game speed.
+static const int MAX_PLACES = 50;
 struct Settings {
     bool godMode = false, neverDie = false, sprint = false;
     bool ammo = false, noReload = false, bloodyMess = false;
     bool vehicleNoDamage = false, haltNotoriety = false;
     bool protectAllies = false;
+    bool bulletproofGlass = false, noFlipping = false, strongTyres = false;
     bool toGarage = false;
     int  distance = 8;                 // metres
     float damageTaken = 1.0f, damageDealt = 1.0f;
+    struct Place { std::string name; float x, y, z; };
+    std::vector<Place> places;         // for teleporting
     std::vector<std::string> cheats;   // from the game's cheat table, by name
 };
 

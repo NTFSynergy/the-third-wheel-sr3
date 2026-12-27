@@ -39,6 +39,8 @@ static const unsigned SMASH_OFF_RVA     = 0x006F9EF0 - BASE; // also clears the 
 static const unsigned P_VEHICLE    = 0x16C0; // current vehicle
 static const unsigned P_VEHICLE_2  = 0x16D8; // the game checks this one first
 static const unsigned P_BITS       = 0x1C98; // bit 5 ignore damage, bit 6 survive lethal hits
+static const unsigned P_BITS_2     = 0x1C9C;
+static const unsigned SUPER_POWERED = 0x80000; // as Lua player_super_powered
 static const unsigned P_CASH       = 0x1CA0; // int, cents
 static const unsigned P_MAX_HEALTH = 0x1CAC; // int
 static const unsigned P_HEALTH     = 0x1CB8; // float
@@ -183,6 +185,21 @@ void SetPlayerBit(unsigned mask, bool on)
         if (g_player) At<unsigned>(g_player, P_BITS) &= ~(mask & ~g_originalBits);
     }
     Log("player bit 0x%X: %s", mask, on ? "on" : "off");
+}
+
+static bool g_super = false, g_superSet = false; // wanted; set by us in this player
+
+void SetSuperPowered(bool on)
+{
+    g_super = on;
+    Log("super powered: %s", on ? "on" : "off");
+}
+
+static void ApplySuperPowered(unsigned char* player, bool on)
+{
+    unsigned& bits = At<unsigned>(player, P_BITS_2);
+    if (on && !(bits & SUPER_POWERED)) { bits |= SUPER_POWERED; g_superSet = true; }
+    if (!on && g_superSet) { bits &= ~SUPER_POWERED; g_superSet = false; }
 }
 
 static void SetMultiplier(const char* name, unsigned offset, float value,
@@ -479,6 +496,7 @@ void RefreshPlayer(unsigned char* exeBase)
     unsigned char* p = GetPlayer(exeBase);
     if (p == g_player) return;
     g_player = p;
+    g_superSet = false;
     g_restoreAt = 0;
     if (!p) return;
     g_originalBits  = At<unsigned>(p, P_BITS);
@@ -509,6 +527,7 @@ void ApplyCheats(unsigned char* exeBase)
     unsigned char* p = g_player;
     g_present = p != nullptr;
     if (!p) return;
+    ApplySuperPowered(p, g_super && !g_suspended);
     if (!g_suspended) {
         RestoreCheats(exeBase);
         if (g_wantBits) At<unsigned>(p, P_BITS) |= g_wantBits;

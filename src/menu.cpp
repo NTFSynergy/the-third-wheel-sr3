@@ -14,6 +14,9 @@
 #include "menu_font.h"
 #include "pad.h"
 #include "settings.h"
+#include "teleport.h"
+#include "vehicles.h"
+#include "world.h"
 
 // Sizes are for a 720 pixel high screen and multiplied by g_scale.
 static float   g_scale = 1.0f;
@@ -71,9 +74,9 @@ static bool Pressed(int key, bool focused, bool repeat = false)
 
 // ---- List of rows. One section is drawn per frame. ----
 
-enum Section { PLAYER, WEAPONS, VEHICLES, WORLD, NOTORIETY, SECTIONS };
+enum Section { PLAYER, WEAPONS, VEHICLES, WORLD, TELEPORT, NOTORIETY, SECTIONS };
 static const char* const SECTION_NAMES[SECTIONS] = {
-    "Player", "Weapons", "Vehicles", "World", "Notoriety"
+    "Player", "Weapons", "Vehicles", "World", "Teleport", "Notoriety"
 };
 
 struct Action { int step; bool use; };
@@ -228,6 +231,11 @@ static struct {
     unsigned bits = 0;            // PLAYER_*
     int  taken = 2, dealt = 2;    // damage, in halves
     bool halt = false;
+    bool super = false;           // not remembered
+    float world[(int)WorldSetting::Count] = { 1, 1, 1, 1, 1 }; // not remembered
+    bool glass = false, noFlip = false, tyres = false;
+    int  power = 0;               // index in POWER; not remembered
+    std::vector<Settings::Place> places;
     bool protect = false;         // allies
     bool freeze = false;          // timers; not remembered
     int  where = 0;               // new vehicles: 0 in front, 1 garage
@@ -258,6 +266,10 @@ static Settings Current()
     for (const RememberedFlag& b : BITS)  s.*b.value = (M.bits & b.mask) != 0;
     s.haltNotoriety = M.halt;
     s.protectAllies = M.protect;
+    s.bulletproofGlass = M.glass;
+    s.noFlipping = M.noFlip;
+    s.strongTyres = M.tyres;
+    s.places = M.places;
     s.toGarage = M.where == 1;
     s.distance = METRES[M.away];
     s.damageTaken = M.taken * 0.5f;
@@ -274,6 +286,14 @@ void StartMenu()
     for (const RememberedFlag& b : BITS)
         if (s.*b.value) { M.bits |= b.mask; PostCommand(Command::PlayerBitOn, (int)b.mask); }
     if (s.protectAllies) { M.protect = true; PostCommand(Command::ProtectAlliesOn); }
+    const struct { bool on; bool& mine; VehicleSetting which; } car[] = {
+        { s.bulletproofGlass, M.glass,  VehicleSetting::BulletproofGlass },
+        { s.noFlipping,       M.noFlip, VehicleSetting::NoFlipping },
+        { s.strongTyres,      M.tyres,  VehicleSetting::StrongTyres },
+    };
+    for (const auto& c : car)
+        if (c.on) { c.mine = true; PostCommand(Command::Vehicle, (int)c.which, 1.0f); }
+    M.places = s.places;
     if (s.haltNotoriety) { M.halt = true; PostCommand(Command::HaltNotorietyOn); }
     M.taken = (int)(s.damageTaken * 2.0f + 0.5f);
     M.dealt = (int)(s.damageDealt * 2.0f + 0.5f);
@@ -397,6 +417,10 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
     BitToggle("God mode", PLAYER_INVULNERABLE, "No damage at all");
     BitToggle("Never die", PLAYER_NEVER_DIE, "You take damage but survive it");
     FlagToggle("Infinite sprint", FLAG_SPRINT);
+    if (Toggle("Super powered", M.super, "A mode the game has for missions")) {
+        M.super = !M.super;
+        PostCommand(Command::SuperPowered, M.super);
+    }
     FlagToggle("Pratfalls", FLAG_PRATFALLS, "Click with fists out to fall over");
     if (Push("Refill health", "Refill")) PostCommand(Command::RefillHealth);
     Multiplier("Damage taken", Command::DamageTaken, M.taken, 10);
@@ -424,11 +448,25 @@ static void DrawWeapons(const std::vector<GameCheat>& cheats)
     CheatList(cheats, CheatKind::Weapon, "Give");
 }
 
+static void CarToggle(const char* name, bool& on, VehicleSetting which, const char* help)
+{
+    if (!Toggle(name, on, help)) return;
+    on = !on;
+    PostCommand(Command::Vehicle, (int)which, on ? 1.0f : 0.0f);
+}
+
 static void DrawVehicles(const std::vector<GameCheat>& cheats)
 {
     static const char* const HELP = "Your current vehicle and every one you get into";
     FlagToggle("No damage", FLAG_VEHICLE_NO_DMG, HELP);
     FlagToggle("Smash", FLAG_VEHICLE_SMASH, HELP);
+    CarToggle("Bulletproof glass", M.glass, VehicleSetting::BulletproofGlass, HELP);
+    CarToggle("Strong tyres", M.tyres, VehicleSetting::StrongTyres, HELP);
+    CarToggle("No flipping", M.noFlip, VehicleSetting::NoFlipping, HELP);
+    static const char* const POWER_NAMES[] = { "Normal", "x1.5", "x2", "x3", "x5" };
+    static const float POWER[] = { 1.0f, 1.5f, 2.0f, 3.0f, 5.0f };
+    if (Choice("Engine power", M.power, POWER_NAMES, 5, HELP))
+        PostCommand(Command::Vehicle, (int)VehicleSetting::EnginePower, POWER[M.power]);
     CheatRows(cheats, VEHICLES);
     static const char* const WHERE[] = { "In front", "Garage" };
     // In step with METRES.
@@ -437,6 +475,18 @@ static void DrawVehicles(const std::vector<GameCheat>& cheats)
     if (M.where == 0) Choice("Distance", M.away, AWAY, 5, "Step aside before spawning a second one");
     CheatList(cheats, CheatKind::Vehicle, M.where == 0 ? "Spawn" : "Store",
               M.where == 0 ? (float)METRES[M.away] : 0.0f);
+}
+
+// One of several factors of the game's own value.
+static void Factor(const char* name, WorldSetting which, const float* values, const char* const* names,
+                   int count, const char* help)
+{
+    float& mine = M.world[(int)which];
+    int at = 0;
+    while (at < count - 1 && values[at] != mine) ++at;
+    if (!Choice(name, at, names, count, help)) return;
+    mine = values[at];
+    PostCommand(Command::World, (int)which, mine);
 }
 
 static void DrawWorld(const std::vector<GameCheat>& cheats)
@@ -457,6 +507,17 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
     static const char* const PEDS[] = { "Normal", "Zombies", "Mascots", "Pimps and hos" };
     static int peds = 0;
     if (Choice("Pedestrians", peds, PEDS, 4, "Only for new ones")) PostCommand(Command::PedType, peds);
+    static const char* const CROWD_NAMES[] = { "Normal", "Double", "None", "Half" };
+    static const float CROWD[] = { 1.0f, 2.0f, 0.0f, 0.5f };
+    Factor("Crowds", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, 4, "How many pedestrians");
+    Factor("Traffic", WorldSetting::Traffic, CROWD, CROWD_NAMES, 4, "How many cars");
+    static const char* const PATROL_NAMES[] = { "Normal", "None" };
+    static const float PATROL[] = { 1.0f, 0.0f };
+    Factor("Police patrols", WorldSetting::Police, PATROL, PATROL_NAMES, 2, "Not those that come for you");
+    Factor("Gang patrols", WorldSetting::Gangs, PATROL, PATROL_NAMES, 2, "Not those that come for you");
+    static const char* const SPEED_NAMES[] = { "Normal", "25%", "50%", "75%" };
+    static const float SPEED[] = { 1.0f, 0.25f, 0.5f, 0.75f };
+    Factor("Game speed", WorldSetting::GameSpeed, SPEED, SPEED_NAMES, 4, "Slow motion");
     if (Toggle("Protect allies", M.protect, "Heli Assault, Guardian Angel, Trafficking")) {
         M.protect = !M.protect;
         PostCommand(M.protect ? Command::ProtectAlliesOn : Command::ProtectAlliesOff);
@@ -466,6 +527,50 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
         PostCommand(M.freeze ? Command::FreezeTimersOn : Command::FreezeTimersOff);
     }
     CheatRows(cheats, WORLD);
+}
+
+static const char* Coordinates(const Position& p, int row) // the help line keeps the pointer
+{
+    static char texts[MAX_PLACES][48];
+    char (&text)[48] = texts[row];
+    snprintf(text, sizeof(text), "%.0f / %.0f / %.0f", p.x, p.y, p.z);
+    return text;
+}
+
+static void SavePlace(const Position& p)
+{
+    if ((int)M.places.size() >= MAX_PLACES) return;
+    char name[16];
+    for (int n = 1; ; ++n) { // the first free number
+        snprintf(name, sizeof(name), "Place %d", n);
+        bool taken = false;
+        for (const Settings::Place& other : M.places) taken = taken || other.name == name;
+        if (!taken) break;
+    }
+    M.places.push_back({ name, p.x, p.y, p.z });
+}
+
+static void DrawTeleport()
+{
+    Position here, last;
+    if (!ReadPosition(here)) return;
+    if (Push("Save this place", "Save", "Rename places in TheThirdWheel.ini")) SavePlace(here);
+    if (ReadLastPosition(last) && Push("Go back", "Go", "Where you were before")) RequestTeleport(last);
+    static const char* const USES[] = { "Go there", "Delete it" };
+    static int use = 0;
+    if (!M.places.empty()) Choice("Choosing a place", use, USES, 2);
+    else use = 0;
+    for (int i = 0; i < (int)M.places.size(); ++i) {
+        const Settings::Place& place = M.places[i];
+        const Position p = { place.x, place.y, place.z };
+        if (!Push(place.name.c_str(), use ? "Delete" : "Go", Coordinates(p, i))) continue;
+        if (use) {
+            M.places.erase(M.places.begin() + i);
+            use = 0; // one at a time, so nothing is lost by accident
+            break;
+        }
+        RequestTeleport(p);
+    }
 }
 
 static void DrawNotoriety()
@@ -708,6 +813,7 @@ void DrawMenu(bool focused, const MenuArt& art)
     case WEAPONS:   DrawWeapons(cheats); break;
     case VEHICLES:  DrawVehicles(cheats); break;
     case WORLD:     DrawWorld(cheats); break;
+    case TELEPORT:  DrawTeleport(); break;
     case NOTORIETY: DrawNotoriety(); break;
     }
     L.count[section] = L.index;

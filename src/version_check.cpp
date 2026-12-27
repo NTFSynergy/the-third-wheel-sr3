@@ -12,6 +12,7 @@ static const unsigned BASE = 0x00400000;
 struct Probe { unsigned at; unsigned char opcode; unsigned target; };
 static const unsigned char CALL = 0xE8; // relative
 static const unsigned char PUSH = 0x68, LOAD_AL = 0xA0, LOAD_EAX = 0xA1, STORE_AL = 0xA2,
+                           SET_EAX = 0xB8, FLOAT_0 = 0x05, FLOAT_1 = 0x0D, // xmm0, xmm1
                            SET_ECX = 0xB9, SET_ESI = 0xBE, SET_EDI = 0xBF;
 static const Probe PROBES[] = {
     { 0x006F8812, PUSH,     0x048FE788 }, // cheat flags
@@ -35,6 +36,14 @@ static const Probe PROBES[] = {
     { 0x0062BD91, CALL,     0x00852A40 }, // object being deleted
     { 0x006385F7, CALL,     0x0096E960 }, // heli assault homies: dead?
     { 0x00634E44, CALL,     0x005F2980 }, // heli assault car
+    { 0x0090F7D9, FLOAT_0,  0x0130CAC4 }, // pedestrian density
+    { 0x0090FA49, FLOAT_0,  0x0130CAC0 }, // traffic density
+    { 0x0090F7E4, STORE_AL, 0x0130CACA }, // police patrols
+    { 0x0090F7F4, STORE_AL, 0x0130CADC }, // gang patrols
+    { 0x00DBDE29, FLOAT_1,  0x0473232C }, // game speed
+    { 0x007D0FC5, SET_EAX,  0x01302000 }, // map waypoint
+    { 0x00A6026A, CALL,     0x009E1740 }, // teleport the player
+    { 0x00A62547, CALL,     0x00ABAC20 }, // engine power
     { 0x007ECAA8, CALL,     0x007EA000 }, // set timer
     { 0x006081E0, SET_EDI,  0x048AC510 }, // notoriety slots
     { 0x006FA3BE, LOAD_EAX, 0x012F8398 }, // vehicle cheat state

@@ -18,6 +18,9 @@ static const Switch SWITCHES[] = {
     { "vehicle_no_damage", &Settings::vehicleNoDamage },
     { "halt_notoriety",    &Settings::haltNotoriety },
     { "protect_allies",    &Settings::protectAllies },
+    { "bulletproof_glass", &Settings::bulletproofGlass },
+    { "no_flipping",       &Settings::noFlipping },
+    { "strong_tyres",      &Settings::strongTyres },
     { "spawn_to_garage",   &Settings::toGarage },
 };
 
@@ -34,7 +37,25 @@ std::string FormatSettings(const Settings& s)
     snprintf(line, sizeof(line), "damage_taken=%.1f\r\ndamage_dealt=%.1f\r\n", s.damageTaken, s.damageDealt);
     out += line;
     for (const std::string& name : s.cheats) out += "cheat=" + name + "\r\n";
+    if (!s.places.empty()) out += "; Places to teleport to. You can change the names here while the game is off.\r\n";
+    for (const Settings::Place& p : s.places) {
+        snprintf(line, sizeof(line), "|%.2f|%.2f|%.2f\r\n", p.x, p.y, p.z);
+        out += "place=" + p.name + line;
+    }
     return out;
+}
+
+static bool ParsePlace(const std::string& value, Settings::Place& place)
+{
+    const size_t bar = value.find('|');
+    if (bar == std::string::npos) return false;
+    for (size_t i = 0; i < bar && i < 32; ++i) // the menu's font has plain ASCII
+        place.name += value[i] >= 32 && value[i] < 127 ? value[i] : '?';
+    if (place.name.empty()) return false;
+    if (sscanf(value.c_str() + bar, "|%f|%f|%f", &place.x, &place.y, &place.z) != 3) return false;
+    for (const float n : { place.x, place.y, place.z })
+        if (!(n > -20000.0f && n < 20000.0f)) return false;
+    return true;
 }
 
 static float Number(const char* text, float highest, float fallback)
@@ -61,6 +82,9 @@ Settings ParseSettings(const std::string& text)
         if (key == "spawn_distance") s.distance = (int)Number(value.c_str(), 50.0f, 8.0f);
         if (key == "damage_taken") s.damageTaken = Number(value.c_str(), 5.0f, 1.0f);
         if (key == "damage_dealt") s.damageDealt = Number(value.c_str(), 10.0f, 1.0f);
+        Settings::Place place;
+        if (key == "place" && s.places.size() < MAX_PLACES && ParsePlace(value, place))
+            s.places.push_back(place);
         if (key == "cheat" && !value.empty() && s.cheats.size() < 200) s.cheats.push_back(value);
     }
     return s;

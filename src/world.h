@@ -1,0 +1,12 @@
+// The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
+#pragma once
+
+// Numbers and switches of the game itself: how full the streets are, who patrols
+// them, and how fast time runs.
+
+enum class WorldSetting { Traffic, Pedestrians, Police, Gangs, GameSpeed, Count };
+
+// Tick thread. factor is relative to the game's own value, 1 = leave it alone.
+void SetWorld(WorldSetting which, float factor);
+void SuspendWorld(bool suspend);          // co-op
+void UpdateWorld(unsigned char* exeBase); // every tick

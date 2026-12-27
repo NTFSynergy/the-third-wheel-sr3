@@ -7,6 +7,9 @@ enum class Command {
     HaltNotorietyOn, HaltNotorietyOff,
     FreezeTimersOn, FreezeTimersOff,
     ProtectAlliesOn, ProtectAlliesOff,
+    SuperPowered,   // i = 0 or 1
+    World,          // i = WorldSetting, f = factor
+    Vehicle,        // i = VehicleSetting, f = value
     SetNotoriety,   // i = slot 0-3, f = level 0-5
     CheatFlagOn, CheatFlagOff,   // i = CheatFlag
     PlayerBitOn, PlayerBitOff,   // i = PLAYER_* mask
