@@ -43,6 +43,8 @@ static const Probe PROBES[] = {
     { 0x00DBDE29, FLOAT_1,  0x0473232C }, // game speed
     { 0x007D0FC5, SET_EAX,  0x01302000 }, // map waypoint
     { 0x00A6026A, CALL,     0x009E1740 }, // teleport the player
+    { 0x007D3960, CALL,     0x00A1DD40 }, // closest point of a road
+    { 0x00AC0B0D, CALL,     0x00A857D0 }, // one step of a vehicle
     { 0x00A62547, CALL,     0x00ABAC20 }, // engine power
     { 0x007ECAA8, CALL,     0x007EA000 }, // set timer
     { 0x006081E0, SET_EDI,  0x048AC510 }, // notoriety slots

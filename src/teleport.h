@@ -9,6 +9,10 @@ bool ReadPosition(Position& p);
 bool ReadLastPosition(Position& p);
 // Any thread. The current vehicle comes along.
 void RequestTeleport(const Position& to);
+// Any thread. True while the game shows a route to a waypoint on the map.
+bool HasWaypoint();
+// Any thread. To the road where that route ends.
+void RequestWaypointTeleport();
 
 // Tick thread, every tick.
 void UpdateTeleport(unsigned char* exeBase, bool coop);

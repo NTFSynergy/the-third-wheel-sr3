@@ -1,5 +1,6 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
+#include <atomic>
 #include <math.h>
 #include <mutex>
 #include <string.h>
@@ -10,22 +11,28 @@
 void Log(const char* fmt, ...); // main.cpp
 
 static const unsigned BASE = 0x00400000;
-// What missions use for the player: gets out of the vehicle, waits until the place is
-// loaded, then puts the player there.
+// What missions use for the player: waits until the place is loaded, then puts the
+// player there, in the vehicle if there is one.
 static const unsigned TELEPORT_RVA = 0x009E1740 - BASE;
 static const unsigned WAYPOINT_RVA = 0x01302000 - BASE; // state of the player's map waypoint
 static const unsigned W_ROUTE = 0xA70, W_PLACED = 0xA91, W_POSITION = 0xA84;
+// The route is a ring of pieces: next, previous, ?, road. So the last is before the first.
+static const unsigned R_PREVIOUS = 0x04, R_ROAD = 0x0C;
+static const unsigned CLOSEST_RVA = 0x00A1DD40 - BASE; // point of a road closest to a position
 static const unsigned O_POSITION = 0x40, O_MATRIX = 0x4C; // any game object
 static const unsigned P_HEALTH = 0x1CB8;
 
 typedef void (__cdecl *TeleportFn)(void* player, const Position* to, const float* matrix,
-                                   int leaveVehicle, int, int, int, int, int, int);
+                                   int, int, int leaveVehicle, int, int, int, int);
+// Both positions are SSE vectors. The result comes back in the FPU, so it has to be declared.
+typedef float (__cdecl *ClosestFn)(void* road, const float* from, float* result);
 
 template <class T> static T& At(unsigned char* p, unsigned offset) { return *(T*)(p + offset); }
 
 static std::mutex g_lock; // guards these
 static Position g_here = {}, g_last = {}, g_target = {};
 static bool g_hasHere = false, g_hasLast = false, g_requested = false;
+static std::atomic<bool> g_waypoint(false), g_waypointRequested(false);
 
 bool ReadPosition(Position& p)
 {
@@ -47,6 +54,9 @@ void RequestTeleport(const Position& to)
     g_target = to;
     g_requested = true;
 }
+
+bool HasWaypoint() { return g_waypoint; }
+void RequestWaypointTeleport() { g_waypointRequested = true; }
 
 static float Distance(const Position& a, const Position& b)
 {
@@ -77,6 +87,29 @@ static void Begin(unsigned char* exeBase, unsigned char* player, const Position&
     g_hasLast = true;
 }
 
+// The map does not keep the height of the waypoint, but roads have one.
+static bool RouteEnd(unsigned char* exeBase, Position& to)
+{
+    unsigned char* w = exeBase + WAYPOINT_RVA;
+    unsigned char* first = At<unsigned char*>(w, W_ROUTE);
+    unsigned char* last = first ? At<unsigned char*>(first, R_PREVIOUS) : nullptr;
+    void* road = last ? At<void*>(last, R_ROAD) : nullptr;
+    if (!road) return false;
+    const Position p = At<Position>(w, W_POSITION);
+    alignas(16) float from[4] = { p.x, p.y, p.z, p.z }, result[4] = {};
+    for (int i = 0; i < 2; ++i) { // the second time from about the right height
+        ((ClosestFn)(exeBase + CLOSEST_RVA))(road, from, result);
+        from[1] = result[1];
+    }
+    for (float n : { result[0], result[1], result[2] })
+        if (!(n > -20000.0f && n < 20000.0f)) return false;
+    Log("waypoint: %.1f %.1f %.1f, road at %.1f %.1f %.1f", p.x, p.y, p.z, result[0], result[1], result[2]);
+    to.x = result[0];
+    to.y = result[1] + 1.0f;
+    to.z = result[2];
+    return true;
+}
+
 static void LogWaypoint(unsigned char* exeBase, const Position& here)
 {
     static Position known = {};
@@ -104,8 +137,11 @@ void UpdateTeleport(unsigned char* exeBase, bool coop)
         to = g_target;
         if (!player) g_hasLast = false; // another save, perhaps
     }
+    const bool toWaypoint = g_waypointRequested.exchange(false);
+    g_waypoint = player && !coop && At<unsigned>(exeBase + WAYPOINT_RVA, W_ROUTE) != 0;
     if (!player || coop) { g_stage = IDLE; return; }
     LogWaypoint(exeBase, here);
+    if (toWaypoint && g_stage == IDLE && RouteEnd(exeBase, to)) requested = true;
 
     const ULONGLONG now = GetTickCount64();
     if (g_stage == MOVING && Distance(here, g_to) < 15.0f) {
@@ -116,7 +152,9 @@ void UpdateTeleport(unsigned char* exeBase, bool coop)
         g_stage = IDLE;
     } else if (g_stage == ARRIVED && now - g_at > SETTLE) {
         Log("teleport: arrived at %.1f %.1f %.1f", here.x, here.y, here.z);
-        if ((g_vehicle[0] || g_vehicle[1]) && !MoveVehicleHere(g_vehicle, 6.0f))
+        unsigned now[2] = {};
+        const bool inside = GetCurrentVehicle(now) && memcmp(now, g_vehicle, sizeof(now)) == 0;
+        if ((g_vehicle[0] || g_vehicle[1]) && !inside && !MoveVehicleHere(g_vehicle, 6.0f))
             Log("teleport: the vehicle is gone");
         g_stage = IDLE;
     }

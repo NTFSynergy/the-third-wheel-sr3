@@ -1,5 +1,6 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
+#include <atomic>
 #include <math.h>
 #include <string.h>
 #include "MinHook.h"
@@ -18,6 +19,7 @@ static const unsigned SET_HIDDEN_RVA  = 0x00A86930 - BASE; // as Lua vehicle_sho
 static const unsigned SET_MARK_RVA    = 0x00852800 - BASE; // object bit set while loading
 static const unsigned RELEASE_RVA     = 0x00BBA530 - BASE; // drops the cheat's asset request
 static const unsigned NULL_HANDLE_RVA = 0x011414D8 - BASE;
+static const unsigned SIMULATE_RVA    = 0x00A857D0 - BASE; // one step of one vehicle, holds it to its top speed
 static const unsigned SET_POWER_RVA   = 0x00ABAC20 - BASE; // as Lua vehicle_set_torque_multiplier
 
 // Cheat state: +0 stage (0 idle, 1 requested, 2 loading), +4 vehicle type,
@@ -33,6 +35,9 @@ static const unsigned P_VEHICLE = 0x16C0, P_VEHICLE_2 = 0x16D8; // handles in th
 static const unsigned CAR_BITS_GLASS = 0x1D7A, BIT_GLASS = 0x10;
 static const unsigned CAR_BITS_FLIP  = 0x1D7D, BIT_NO_FLIP = 0x08;
 static const unsigned CAR_TYRES = 0x1544, T_DAMAGE = 0x1D4; // pointer, damage multiplier in it
+
+// The vehicle's type, shared by all of the same kind, with its top speeds.
+static const unsigned CAR_TYPE = 0xBF4, TYPE_TOP_SPEED = 0x878, TYPE_TOP_SPEED_NITRO = 0x87C;
 
 static const unsigned V_ENABLE_PHYSICS = 0x78; // vehicle vtable: (enable, activate)
 
@@ -138,8 +143,9 @@ bool MoveVehicleHere(const unsigned (&handle)[2], float distance)
 
 // ---- The vehicle the player is in ----
 
-static float    g_want[(int)VehicleSetting::Count] = { 0.0f, 0.0f, 0.0f, 1.0f };
+static float    g_want[(int)VehicleSetting::Count] = { 0.0f, 0.0f, 0.0f, 1.0f, 1.0f };
 static unsigned g_car[2] = {};      // the one that was changed
+static std::atomic<void*> g_carObject(nullptr);
 static bool     g_glassSet, g_flipSet; // by us, so undone by us
 static float    g_tyresWas;            // 0 = not changed
 static bool     g_powerChanged = false;
@@ -182,7 +188,7 @@ static void ApplyToCar(unsigned char* car, bool on)
 
 void SetVehicle(VehicleSetting which, float value)
 {
-    static const char* const NAMES[] = { "bulletproof glass", "no flipping", "strong tyres", "engine power" };
+    static const char* const NAMES[] = { "bulletproof glass", "no flipping", "strong tyres", "engine power", "top speed" };
     if (which >= VehicleSetting::Count || !(value >= 0.0f && value <= 10.0f)) return;
     g_want[(int)which] = value;
     Log("vehicle, %s: %.1f", NAMES[(int)which], value);
@@ -196,13 +202,40 @@ void UpdateVehicle(bool coop)
     if (memcmp(now, g_car, sizeof(now)) != 0) {
         if (unsigned char* old = Find(g_car)) ApplyToCar(old, false);
         g_car[0] = g_car[1] = 0;
+        g_carObject = nullptr;
         g_powerChanged = g_glassSet = g_flipSet = false;
         g_tyresWas = 0.0f;
         unsigned char* car = Find(now);
         if (!car) return;
         memcpy(g_car, now, sizeof(now));
     }
-    if (unsigned char* car = Find(g_car)) ApplyToCar(car, true);
+    unsigned char* car = Find(g_car);
+    g_carObject = car;
+    if (car) ApplyToCar(car, true);
+}
+
+typedef void (__cdecl *SimulateFn)(unsigned char* car, float step);
+static SimulateFn g_originalSimulate = nullptr;
+
+// Raises the limits only while the player's own vehicle is being moved, because other
+// vehicles of the same kind share them.
+static void __cdecl SimulateDetour(unsigned char* car, float step)
+{
+    const float factor = g_want[(int)VehicleSetting::TopSpeed];
+    unsigned char* type = car && car == g_carObject && factor != 1.0f
+        ? At<unsigned char*>(car, CAR_TYPE) : nullptr;
+    if (!type) { g_originalSimulate(car, step); return; }
+    float& top = At<float>(type, TYPE_TOP_SPEED);
+    float& nitro = At<float>(type, TYPE_TOP_SPEED_NITRO);
+    const float topWas = top, nitroWas = nitro;
+    static void* logged = nullptr;
+    if (logged != type) Log("top speed: %.1f, with nitro %.1f, x%.2f", topWas, nitroWas, factor);
+    logged = type;
+    top = topWas * factor;
+    nitro = nitroWas * factor;
+    g_originalSimulate(car, step);
+    top = topWas;
+    nitro = nitroWas;
 }
 
 void StartVehicleHook(unsigned char* exeBase)
@@ -213,4 +246,8 @@ void StartVehicleHook(unsigned char* exeBase)
     if (s == MH_OK) s = MH_EnableHook(target);
     if (s != MH_OK) g_originalFinish = nullptr;
     Log("vehicle hook: %s", MH_StatusToString(s));
+    target = exeBase + SIMULATE_RVA;
+    s = MH_CreateHook(target, (void*)&SimulateDetour, (void**)&g_originalSimulate);
+    if (s == MH_OK) s = MH_EnableHook(target);
+    Log("top speed hook: %s", MH_StatusToString(s));
 }

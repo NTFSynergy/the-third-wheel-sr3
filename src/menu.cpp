@@ -234,7 +234,7 @@ static struct {
     bool super = false;           // not remembered
     float world[(int)WorldSetting::Count] = { 1, 1, 1, 1, 1 }; // not remembered
     bool glass = false, noFlip = false, tyres = false;
-    int  power = 0;               // index in POWER; not remembered
+    int  power = 0, speed = 0;    // index in POWER and TOP; not remembered
     std::vector<Settings::Place> places;
     bool protect = false;         // allies
     bool freeze = false;          // timers; not remembered
@@ -467,6 +467,10 @@ static void DrawVehicles(const std::vector<GameCheat>& cheats)
     static const float POWER[] = { 1.0f, 1.5f, 2.0f, 3.0f, 5.0f };
     if (Choice("Engine power", M.power, POWER_NAMES, 5, HELP))
         PostCommand(Command::Vehicle, (int)VehicleSetting::EnginePower, POWER[M.power]);
+    static const char* const TOP_NAMES[] = { "Normal", "x1.25", "x1.5", "x2", "x3" };
+    static const float TOP[] = { 1.0f, 1.25f, 1.5f, 2.0f, 3.0f };
+    if (Choice("Top speed", M.speed, TOP_NAMES, 5, "Try it with more engine power"))
+        PostCommand(Command::Vehicle, (int)VehicleSetting::TopSpeed, TOP[M.speed]);
     CheatRows(cheats, VEHICLES);
     static const char* const WHERE[] = { "In front", "Garage" };
     // In step with METRES.
@@ -556,6 +560,8 @@ static void DrawTeleport()
     if (!ReadPosition(here)) return;
     if (Push("Save this place", "Save", "Rename places in TheThirdWheel.ini")) SavePlace(here);
     if (ReadLastPosition(last) && Push("Go back", "Go", "Where you were before")) RequestTeleport(last);
+    if (!HasWaypoint()) Row("Map waypoint", Kind::Push, "None", false, "Mark a place on the game's map first");
+    else if (Push("Map waypoint", "Go", "The road closest to it")) RequestWaypointTeleport();
     static const char* const USES[] = { "Go there", "Delete it" };
     static int use = 0;
     if (!M.places.empty()) Choice("Choosing a place", use, USES, 2);
