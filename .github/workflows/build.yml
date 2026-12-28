@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   build:
@@ -28,11 +30,23 @@ jobs:
           Copy-Item build/Release/TheThirdWheel.asi dist/scripts/
           Copy-Item README.md, LICENSE, COPYRIGHT.md, THIRD_PARTY_NOTICES.txt dist/
           Compress-Archive dist/* TheThirdWheel.zip
-          (Get-FileHash TheThirdWheel.zip -Algorithm SHA256).Hash
+          $lines = Get-FileHash dist/scripts/TheThirdWheel.asi, TheThirdWheel.zip -Algorithm SHA256 |
+            ForEach-Object { "- ``$(Split-Path $_.Path -Leaf)``: ``$($_.Hash.ToLower())``" }
+          $lines = @("### SHA-256") + $lines
+          $lines | Tee-Object -FilePath hashes.md
+          $lines | Add-Content $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
           name: TheThirdWheel
           path: dist
+      # A public, signed record that these files were built here from this commit.
+      # Check with: gh attestation verify <file> --repo NTFSynergy/the-third-wheel-sr3
+      - if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/scripts/TheThirdWheel.asi
+            TheThirdWheel.zip
       # Started by hand with the box ticked. The draft stays hidden until published,
       # and publishing it creates the tag.
       - if: inputs.release
@@ -42,4 +56,5 @@ jobs:
         run: |
           $version = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'VERSION (\d+\.\d+\.\d+) LANG').Groups[1].Value
           if (!$version) { throw "no version in CMakeLists.txt" }
-          gh release create "v$version" TheThirdWheel.zip --draft --target $env:GITHUB_SHA --title "The Third Wheel $version" --notes-file .github/release-notes.md
+          Get-Content .github/release-notes.md, hashes.md | Set-Content notes.md
+          gh release create "v$version" TheThirdWheel.zip --draft --target $env:GITHUB_SHA --title "The Third Wheel $version" --notes-file notes.md

@@ -78,6 +78,27 @@ from your own `packfiles\pc\cache\misc.vpp_pc` into memory, and changes nothing 
 If another mod replaced that file and they cannot be found, the menu draws simple
 diamonds instead.
 
+## Antivirus warnings
+
+Some antivirus programs, Windows Defender included, report `TheThirdWheel.asi` as a trojan.
+Names such as `Wacatac.B!ml` or `ML.Attribute` mean that machine learning found the file
+suspicious, not that a known virus was found. The mod does have things in common with
+malware: it is a small unsigned file, loaded into another program, whose code and memory
+it changes. That is how a menu inside the game works.
+
+What it does not do: it has no network code, does not touch other programs, and only
+writes its settings and log next to itself.
+
+You do not have to take my word for it:
+
+- The source is here, and GitHub builds the files from it, not my computer.
+- From 0.12.0 on, `gh attestation verify TheThirdWheel.asi --repo NTFSynergy/the-third-wheel-sr3`
+  shows that your file was built here, and each release lists the SHA-256 of its files.
+- You can [build it yourself](#build-it-yourself-windows).
+
+Only download it from this page, Nexus Mods or saintsrowmods.com. If you are not comfortable with
+it, do not install it, and please do not turn your antivirus off for it.
+
 ## Reporting a problem
 
 Open an issue, say what you did, and attach `scripts\TheThirdWheel.log`. It is written

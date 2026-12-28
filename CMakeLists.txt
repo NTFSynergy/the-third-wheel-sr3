@@ -2,8 +2,8 @@ cmake_minimum_required(VERSION 3.20)
 set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 # Shown in the menu header and the log. Empty for a release.
-set(MOD_STAGE " test 1")
-project(TheThirdWheel VERSION 0.12.0 LANGUAGES CXX C)
+set(MOD_STAGE " test 2")
+project(TheThirdWheel VERSION 0.12.0 LANGUAGES CXX C RC)
 
 include(FetchContent)
 FetchContent_Declare(minhook
@@ -16,7 +16,10 @@ FetchContent_Declare(imgui
     GIT_TAG v1.91.8)
 FetchContent_MakeAvailable(imgui)
 
+configure_file(src/version.rc.in version.rc @ONLY)
+
 add_library(TheThirdWheel SHARED
+    ${CMAKE_CURRENT_BINARY_DIR}/version.rc
     src/main.cpp
     src/overlay.cpp
     src/bridge.cpp
@@ -44,6 +47,8 @@ add_library(TheThirdWheel SHARED
 target_include_directories(TheThirdWheel PRIVATE
     ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
 target_link_libraries(TheThirdWheel PRIVATE minhook user32 d3d11 dxgi d3dcompiler dinput8 dxguid)
-target_compile_definitions(TheThirdWheel PRIVATE MOD_VERSION="${PROJECT_VERSION}${MOD_STAGE}"
+# The menu never opens links, so ImGui does not need its code for that.
+target_compile_definitions(TheThirdWheel PRIVATE IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS
+    MOD_VERSION="${PROJECT_VERSION}${MOD_STAGE}"
     MOD_STAGE="${MOD_STAGE}")
 set_target_properties(TheThirdWheel PROPERTIES SUFFIX ".asi")
