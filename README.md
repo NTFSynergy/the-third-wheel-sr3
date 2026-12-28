@@ -115,14 +115,66 @@ new at every start, so copy it before starting the game again.
 
 ## Build it yourself (Windows)
 
-Needs Visual Studio with the C++ tools, CMake and Git.
+You do not need to know how to program. The tools are free, but take several GB of disk space.
 
-```bat
+**1. Install the tools (once)**
+
+- [Visual Studio Community](https://visualstudio.microsoft.com/downloads/) 2022 or newer. In the
+  installer, tick **Desktop development with C++** and leave the rest as it is. This includes CMake.
+- [Git](https://git-scm.com/downloads/win). The suggested settings are fine.
+
+**2. Get the source**
+
+Open **Developer PowerShell for VS** from the Start menu (not the normal PowerShell, which may
+not find CMake). Copy these lines into it one by one and press Enter after each:
+
+```powershell
+cd $HOME
+git clone https://github.com/NTFSynergy/the-third-wheel-sr3.git
+cd the-third-wheel-sr3
+```
+
+**3. Build it**
+
+```powershell
 cmake -S . -B build -A Win32
 cmake --build build --config Release
 ```
 
-The result is `build\Release\TheThirdWheel.asi`.
+The first line also downloads MinHook and Dear ImGui, so you need to be online. Yellow warnings
+are fine, red errors are not.
+
+**4. Use it**
+
+The result is `build\Release\TheThirdWheel.asi`. This opens its folder:
+
+```powershell
+explorer build\Release
+```
+
+Close the game and copy the file into the `scripts` folder next to the game exe, over the old one.
+For a first install, follow [Install](#install) as well.
+
+**To update later**, open Developer PowerShell for VS again:
+
+```powershell
+cd $HOME\the-third-wheel-sr3
+git pull
+cmake -S . -B build -A Win32
+cmake --build build --config Release
+```
+
+**If something goes wrong**
+
+| Message | What to do |
+|---|---|
+| `cmake` is not recognized | Use Developer PowerShell for VS, and check that the C++ part is installed |
+| `git` is not recognized, or CMake could not find git | Install Git, then open a new window |
+| could not find any instance of Visual Studio, or no C++ compiler | Open the Visual Studio Installer, choose Modify and tick Desktop development with C++ |
+| does not match the generator used previously | Delete the `build` folder and repeat step 3 |
+
+Your file will not have the same SHA-256 as the one in the release, because every build differs a
+little. Your antivirus may complain about it too, see [Antivirus warnings](#antivirus-warnings).
 
 ## How it was made
 
