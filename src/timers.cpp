@@ -91,7 +91,7 @@ static unsigned FileAddress(const void* p)
 typedef unsigned (__fastcall *ClockFn)(GameClock*);
 static ClockFn g_originalClockLeft = nullptr, g_originalClockExpired = nullptr;
 
-// Time since the last call for the same thing. Longer gaps mean it was not in use.
+// Time since the last call for the same thing. Longer gaps mean it is not in use.
 static const unsigned LONGEST_GAP = 1000;
 
 // These activities have two objects, made for co-op: one decides, the other draws. Each
@@ -121,6 +121,35 @@ static unsigned ClockNow(const GameClock* c)
     return endless.deadline - g_originalClockLeft(&endless);
 }
 
+// The time left is remembered and put back, however long ago the last look was and
+// however the time jumped. Only a deadline that the game itself changed counts anew.
+struct HeldClock {
+    const char* name;
+    GameClock*  clock;
+    unsigned    deadline, left, seen;
+};
+static HeldClock g_heldDecides = { "deciding" }, g_heldDrawn = { "drawn" };
+
+static void Hold(HeldClock& h, GameClock* c)
+{
+    if (!c->deadline || c->pausedLeft) { h.clock = nullptr; return; }
+    const unsigned now = ClockNow(c);
+    if (h.clock == c && h.deadline == c->deadline && h.left && Frozen()) {
+        const int passed = (int)(now - h.seen); // negative if the time went back
+        if (passed > (int)LONGEST_GAP || passed < -(int)LONGEST_GAP)
+            Log("%s clock %p: %d ms since the last look, back to %u ms left", h.name, c, passed, h.left);
+        c->deadline = now + h.left;
+    } else {
+        if (h.clock == c && h.deadline != c->deadline && Frozen())
+            Log("%s clock %p: the game changed it, %u to %u ms left", h.name, c, h.left,
+                c->deadline > now ? c->deadline - now : 0);
+        h.clock = c;
+        h.left = c->deadline > now ? c->deadline - now : 0;
+    }
+    h.deadline = c->deadline;
+    h.seen = now;
+}
+
 static void HoldDecidingClock(GameClock* c, const void* from)
 {
     const unsigned address = FileAddress(from);
@@ -129,22 +158,33 @@ static void HoldDecidingClock(GameClock* c, const void* from)
         if (a.expiredCheck == address) activity = &a;
     if (!activity) return;
 
-    const unsigned now = ClockNow(c), passed = now - g_decidesSeen;
+    const unsigned now = ClockNow(c);
     if (g_decides != c)
         Log("%s clock %p, %u ms left, kind %d, its time %u, game time %u", activity->name, c,
             g_originalClockLeft(c), c->kind, now, Time(c->kind ? NOW2_RVA : NOW_RVA));
-    if (g_decides == c && passed <= LONGEST_GAP && Frozen() && !c->pausedLeft
-        && c->deadline > now - passed) c->deadline += passed;
+    Hold(g_heldDecides, c);
     g_decides = c;
     g_decidesSeen = now;
 }
 
 static unsigned __fastcall ClockLeftDetour(GameClock* c)
 {
-    if (c == g_drawn && Frozen() && g_decides && g_decides != c && g_decides->kind == c->kind
-        && ClockNow(c) - g_decidesSeen <= LONGEST_GAP) {
-        c->deadline = g_decides->deadline; // what the game itself does now and then
-        c->pausedLeft = g_decides->pausedLeft;
+    if (c == g_drawn && c != g_decides) {
+        static bool alone = false;
+        const bool follows = g_decides && g_decides->kind == c->kind
+            && ClockNow(c) - g_decidesSeen <= LONGEST_GAP;
+        if (Frozen() && alone == follows) {
+            alone = !follows;
+            Log("drawn clock %p: %s", c, follows ? "follows the deciding one" : "held on its own");
+        }
+        if (Frozen() && follows) {
+            // What the game itself does now and then, but with the time that is held.
+            c->deadline = g_heldDecides.clock == g_decides && g_heldDecides.left
+                ? ClockNow(c) + g_heldDecides.left : g_decides->deadline;
+            c->pausedLeft = g_decides->pausedLeft;
+            g_heldDrawn.clock = nullptr; // not a change by the game
+        }
+        Hold(g_heldDrawn, c);
     }
     g_lastClock = c;
     return g_lastLeft = g_originalClockLeft(c);
