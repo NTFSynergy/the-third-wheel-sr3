@@ -377,7 +377,12 @@ static void LoadCheatList(unsigned char* exeBase)
         c.on = false;
         list.push_back(c);
     }
-    Log("%d game cheats loaded", count);
+    int weapons = 0, vehicles = 0;
+    for (const GameCheat& c : list) {
+        weapons += c.kind == CheatKind::Weapon;
+        vehicles += c.kind == CheatKind::Vehicle;
+    }
+    Log("%d game cheats loaded: %d weapons, %d vehicles", count, weapons, vehicles);
     std::lock_guard<std::mutex> guard(g_listLock);
     g_list.swap(list);
 }

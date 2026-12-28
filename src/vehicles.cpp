@@ -22,6 +22,7 @@ static const unsigned NULL_HANDLE_RVA = 0x011414D8 - BASE;
 static const unsigned SIMULATE_RVA    = 0x00A857D0 - BASE; // one step of one vehicle, holds it to its top speed
 static const unsigned REPAIR_RVA      = 0x00A9E9F0 - BASE; // as the cheat Fixer Up
 static const unsigned DAMAGE_PART_RVA = 0x00A8EF20 - BASE; // damages one part of a vehicle
+static const unsigned SHATTER_RVA     = 0x00A8BF00 - BASE; // breaks one window at once, bullets go straight here
 static const unsigned SET_POWER_RVA   = 0x00ABAC20 - BASE; // as Lua vehicle_set_torque_multiplier
 
 // Cheat state: +0 stage (0 idle, 1 requested, 2 loading), +4 vehicle type,
@@ -254,11 +255,31 @@ static void __cdecl SimulateDetour(unsigned char* car, float step)
 typedef unsigned (__fastcall *DamagePartFn)(void* part, void*, void* car, void*, void*, int, int, void*, void*, void*);
 static DamagePartFn g_originalDamagePart = nullptr;
 
+// Bullets break glass without damaging it first, and nothing gets damaged at all while
+// Vehicle No Damage is on, so both ways have to be closed.
+static bool KeepsGlass(void* car)
+{
+    return car && car == g_carObject && g_want[(int)VehicleSetting::BulletproofGlass] != 0.0f;
+}
+
+typedef void (__cdecl *ShatterFn)(void* part, void* car, void* position, void* direction, int quiet);
+static ShatterFn g_originalShatter = nullptr;
+
+static void __cdecl ShatterDetour(void* part, void* car, void* position, void* direction, int quiet)
+{
+    if (KeepsGlass(car)) {
+        static bool logged = false;
+        if (!logged) Log("vehicle: window not broken");
+        logged = true;
+        return;
+    }
+    g_originalShatter(part, car, position, direction, quiet);
+}
+
 static unsigned __fastcall DamagePartDetour(void* part, void* edx, void* car, void* by, void* with, int damage,
                                             int kind, void* a, void* b, void* c)
 {
-    if (car && car == g_carObject && g_want[(int)VehicleSetting::BulletproofGlass] != 0.0f
-        && (At<unsigned>(part, PART_BITS) & PART_IS_GLASS)) {
+    if (KeepsGlass(car) && (At<unsigned>(part, PART_BITS) & PART_IS_GLASS)) {
         static bool logged = false;
         if (!logged) Log("vehicle: glass kept whole, kind %d, damage %d", kind, damage);
         logged = true;
@@ -283,4 +304,8 @@ void StartVehicleHook(unsigned char* exeBase)
     s = MH_CreateHook(target, (void*)&DamagePartDetour, (void**)&g_originalDamagePart);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("glass hook: %s", MH_StatusToString(s));
+    target = exeBase + SHATTER_RVA;
+    s = MH_CreateHook(target, (void*)&ShatterDetour, (void**)&g_originalShatter);
+    if (s == MH_OK) s = MH_EnableHook(target);
+    Log("window hook: %s", MH_StatusToString(s));
 }

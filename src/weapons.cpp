@@ -132,22 +132,34 @@ static void Measure(bool alternate)
             alternate ? ", alternate" : "", shortest);
 }
 
-// For the log: what the game waits for, when it is not the trigger or the delay.
+// For the log: what the game waits for, when it is not the trigger or the delay. One line
+// each time the reason changes.
 static void Explain()
 {
-    static ULONGLONG next = 0;
     static int lines = 0;
-    const int now = At<int>(g_base, NOW_RVA), at = At<int>(g_shot.weapon, W_NEXT);
-    if (g_rate <= 1.0f || lines >= 40 || GetTickCount64() < next) return;
-    if ((At<unsigned char>(g_shot.weapon, W_BITS) & USED) || (at >= 0 && at > now)) return;
-    next = GetTickCount64() + 1000;
+    static unsigned last = 0;
+    void* weapon = g_shot.weapon;
+    void* human = g_shot.human;
+    const int now = At<int>(g_base, NOW_RVA), at = At<int>(weapon, W_NEXT);
+    if (g_rate <= 1.0f || lines >= 150) return;
+    // Normal: trigger still held, or the delay between shots.
+    if ((At<unsigned char>(weapon, W_BITS) & USED) || (at >= 0 && at > now && at - now <= At<unsigned short>(g_shot.type, T_DELAY))) return;
+    static const int ACTIONS[] = { 0x1D80, 0x25D, 0x25E, RELOADING, RELOADING_2, 0x1D5C, 0x1D7E, 0x1D8D, 0x1D8E, 0x1DB1 };
+    unsigned playing = 0;
+    for (int i = 0; i < 10; ++i) if (IsPlaying(human, ACTIONS[i])) playing |= 1u << i;
+    const bool early = at >= 0 && at > now;
+    const unsigned bits = At<unsigned short>(weapon, W_BITS), overheated = At<unsigned char>(weapon, 0x2D8);
+    const unsigned pending = At<unsigned>(human, 0xDC) & 0x80000060, state = At<unsigned char>(human, 0xCCD);
+    const unsigned why = playing | (unsigned)early << 10 | (bits & 0x23) << 11 | (overheated != 0) << 17
+        | (pending & 0x60) << 13 | (pending >> 31) << 20 | (unsigned)g_shot.interrupt << 21 | state << 22;
+    if (why == last) return;
+    last = why;
     ++lines;
-    void* skeleton = Skeleton(g_shot.human);
-    Log("no shot: clip %d, melee %d, animation bits %08X, actions%s%s%s%s%s", At<int>(g_shot.weapon, W_CLIP),
-        At<short>(g_shot.human, H_MELEE), skeleton ? At<unsigned>(skeleton, SKELETON_BLOCKS) : 0,
-        IsPlaying(g_shot.human, 0x1D80) ? " 1D80" : "", IsPlaying(g_shot.human, 0x25D) ? " 25D" : "",
-        IsPlaying(g_shot.human, 0x25E) ? " 25E" : "", IsPlaying(g_shot.human, RELOADING) ? " 1D5B" : "",
-        IsPlaying(g_shot.human, RELOADING_2) ? " 1D56" : "");
+    void* skeleton = Skeleton(human);
+    Log("no shot: clip %d, early %d ms, weapon %04X, overheated %u, human %08X, state %u, busy %u, melee %d, "
+        "body %08X, actions %03X, cut short %d", At<int>(weapon, W_CLIP), early ? at - now : 0, bits, overheated,
+        pending, state, At<unsigned char>(human, 0x1BD0), At<short>(human, H_MELEE),
+        skeleton ? At<unsigned>(skeleton, SKELETON_BLOCKS) : 0, playing, g_shot.interrupt);
 }
 
 static void __cdecl AfterShot()

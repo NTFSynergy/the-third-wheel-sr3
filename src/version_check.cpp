@@ -60,6 +60,7 @@ static const Probe PROBES[] = {
     { 0x00608706, CALL,     0x004DBC90 }, // find vehicle
     { 0x0063F320, CALL,     0x00A866A0 }, // move vehicle
     { 0x00A9A8D9, CALL,     0x00A8EF20 }, // damage a part of a vehicle
+    { 0x008AB5B9, CALL,     0x00A8BF00 }, // break a window
     { 0x009B925C, CALL,     0x004A0660 }, // playing an action, asked before a shot
     { 0x006F9DB4, CALL,     0x00A9E9F0 }, // repair vehicle
     { 0x00A637F7, CALL,     0x00A86930 }, // hide vehicle
