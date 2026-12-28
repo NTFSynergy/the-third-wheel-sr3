@@ -7,7 +7,7 @@ The armory: weapons the game has but no cheat for, and an ammo refill.
 - **Refill ammo**: fills up everything you carry, grenades included.
 
 ### Fixed
-- Ped war and evil cars came back after loading a save, so people attacked you for no visible reason. They now stay off until you switch them on again.
+- Ped war and evil cars are no longer switched on again after loading a save.
 
 ### Install or update
 1. Put the 32-bit `dinput8.dll` of the [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/) next to the game exe.
