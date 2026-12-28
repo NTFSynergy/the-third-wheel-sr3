@@ -113,7 +113,13 @@ static GameClock* g_drawn = nullptr;
 static GameClock* g_lastClock = nullptr;
 static unsigned   g_lastLeft = 0;
 
-static unsigned ClockNow(const GameClock* c) { return Time(c->kind ? NOW2_RVA : NOW_RVA); }
+// The time a clock follows. While there is a network session, also in single player,
+// that is the session's and not NOW_RVA, so ask the game with a clock that never ends.
+static unsigned ClockNow(const GameClock* c)
+{
+    GameClock endless = { 0xFFFFFFFF, 0, c->kind };
+    return endless.deadline - g_originalClockLeft(&endless);
+}
 
 static void HoldDecidingClock(GameClock* c, const void* from)
 {
@@ -125,7 +131,8 @@ static void HoldDecidingClock(GameClock* c, const void* from)
 
     const unsigned now = ClockNow(c), passed = now - g_decidesSeen;
     if (g_decides != c)
-        Log("%s clock %p, %u ms left", activity->name, c, g_originalClockLeft(c));
+        Log("%s clock %p, %u ms left, kind %d, its time %u, game time %u", activity->name, c,
+            g_originalClockLeft(c), c->kind, now, Time(c->kind ? NOW2_RVA : NOW_RVA));
     if (g_decides == c && passed <= LONGEST_GAP && Frozen() && !c->pausedLeft
         && c->deadline > now - passed) c->deadline += passed;
     g_decides = c;
