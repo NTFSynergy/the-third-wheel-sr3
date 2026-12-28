@@ -46,6 +46,8 @@ static const unsigned CAR_BITS_TYRES = 0x1D7B, BIT_NEVER_FLAT = 0x01;
 static const unsigned CAR_WHEELS = 0x7FC, WHEELS_COUNT = 0x20, WHEELS_FIRST = 0x24;
 static const unsigned WHEEL_BITS = 0xF0, BIT_FLAT = 0x01000000;
 static const unsigned CAR_LOADED = 0xBD0; // 1 = complete
+static const unsigned CAR_MAX_HEALTH = 0x155C, CAR_HEALTH = 0x1564; // int
+static const unsigned CAR_BITS_CHEAT = 0x1D7E, BIT_NO_DAMAGE = 0x08; // the game's Vehicle No Damage
 
 // The vehicle's type, shared by all of the same kind, with its top speeds.
 static const unsigned CAR_TYPE = 0xBF4, TYPE_TOP_SPEED = 0x878, TYPE_TOP_SPEED_NITRO = 0x87C;
@@ -292,6 +294,24 @@ static unsigned __fastcall DamagePartDetour(void* part, void* edx, void* car, vo
     return g_originalDamagePart(part, edx, car, by, with, damage, kind, a, b, c);
 }
 
+static RepairFn g_originalRepair = nullptr;
+
+// A repair sets the health to 0 and then heals. Vehicle No Damage blocks healing as well,
+// which left the vehicle at 0: escorts repair it at the start and saw it as destroyed.
+static void __cdecl RepairDetour(void* car, float share, int maxHealth, int b, int c)
+{
+    if (!car || !(At<unsigned char>(car, CAR_BITS_CHEAT) & BIT_NO_DAMAGE)) {
+        g_originalRepair(car, share, maxHealth, b, c);
+        return;
+    }
+    const int before = At<int>(car, CAR_HEALTH);
+    At<unsigned char>(car, CAR_BITS_CHEAT) &= (unsigned char)~BIT_NO_DAMAGE;
+    g_originalRepair(car, share, maxHealth, b, c);
+    At<unsigned char>(car, CAR_BITS_CHEAT) |= BIT_NO_DAMAGE;
+    Log("vehicle: repaired with no damage on, health %d to %d of %d", before,
+        At<int>(car, CAR_HEALTH), At<int>(car, CAR_MAX_HEALTH));
+}
+
 void StartVehicleHook(unsigned char* exeBase)
 {
     g_base = exeBase;
@@ -312,4 +332,8 @@ void StartVehicleHook(unsigned char* exeBase)
     s = MH_CreateHook(target, (void*)&ShatterDetour, (void**)&g_originalShatter);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("window hook: %s", MH_StatusToString(s));
+    target = exeBase + REPAIR_RVA;
+    s = MH_CreateHook(target, (void*)&RepairDetour, (void**)&g_originalRepair);
+    if (s == MH_OK) s = MH_EnableHook(target);
+    Log("repair hook: %s", MH_StatusToString(s));
 }
