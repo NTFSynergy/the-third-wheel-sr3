@@ -12,10 +12,19 @@ static const unsigned CURRENT_RVA = 0x00941300 - BASE; // current weapon of a hu
 
 static const unsigned NOW_RVA     = 0x04729004 - BASE; // int, milliseconds, for "not before" times
 
+static const unsigned PLAYING_RVA = 0x004A0660 - BASE; // is a skeleton playing this action
+
 static const unsigned W_TYPE = 0x19C, W_HEAT = 0x2D4;  // weapon; heat from 0 to 1
 static const unsigned W_NEXT = 0x1C4, W_NEXT_ALT = 0x1C8; // int, no shot before this time; -1 = any time
+static const unsigned W_BITS = 0x1A0, USED = 0x03;     // trigger pulled and not let go yet
+static const unsigned W_CLIP = 0x1A4;                  // int
+// The game does not fire during some animations, such as the one of the shot before,
+// except when the animation itself sets this bit to say that it can be cut short.
+static const unsigned H_BITS = 0x13C6, CAN_INTERRUPT = 0x01;
+static const unsigned H_MELEE = 0x1358;                // short, melee move, -1 = none
+static const unsigned H_BODY = 0xD24, BODY_SKELETON = 0x10, SKELETON_BLOCKS = 0x19C; // bits
+static const unsigned RELOADING = 0x1D5B, RELOADING_2 = 0x1D56; // actions
 // Weapon type, as loaded from weapons.xtbl. Delays in milliseconds.
-static const unsigned T_TRIGGER = 0x108, TRIGGER_BURST = 1; // int; 0 = one shot per press
 static const unsigned T_DELAY = 0x130, T_DELAY_ALT = 0x13E; // unsigned short
 static const unsigned T_DELAY_BURST = 0x778;                // int, between bursts
 static const unsigned T_HEAT_PER_SHOT = 0x798;              // float
@@ -23,6 +32,7 @@ static const unsigned T_HEAT_PER_SHOT = 0x798;              // float
 template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)p + offset); }
 
 typedef void* (__thiscall *CurrentFn)(void* human);
+typedef char (__cdecl *PlayingFn)(void* skeleton, int action);
 
 static unsigned char* g_base = nullptr;
 static bool  g_noOverheating = false, g_suspended = false;
@@ -36,6 +46,8 @@ static struct {
     float heatPerShot;
     void* weapon;
     int   next, nextAlt;
+    void* human;
+    bool  interrupt; // the bit was set here
 } g_shot = {};
 
 static void* CurrentWeapon(void* human)
@@ -48,6 +60,24 @@ template <class T> static T Faster(T delay)
     if (delay <= 0) return delay; // 0 has a meaning of its own
     const float shorter = (float)delay / g_rate;
     return shorter < 1.0f ? (T)1 : (T)shorter;
+}
+
+static void* Skeleton(void* human)
+{
+    void* body = At<void*>(human, H_BODY);
+    return body ? At<void*>(body, BODY_SKELETON) : nullptr;
+}
+
+static bool IsPlaying(void* human, int action)
+{
+    void* skeleton = Skeleton(human);
+    return skeleton && ((PlayingFn)(g_base + PLAYING_RVA))(skeleton, action) != 0;
+}
+
+// Not while hitting somebody or reloading, those have to be finished.
+static bool MayInterrupt(void* human)
+{
+    return At<short>(human, H_MELEE) == -1 && !IsPlaying(human, RELOADING) && !IsPlaying(human, RELOADING_2);
 }
 
 // True if something was changed, then AfterShot() has to follow.
@@ -74,6 +104,10 @@ static bool __cdecl BeforeShot(void* human)
     g_shot.weapon  = weapon;
     g_shot.next    = At<int>(weapon, W_NEXT);
     g_shot.nextAlt = At<int>(weapon, W_NEXT_ALT);
+    g_shot.human = human;
+    unsigned char& bits = At<unsigned char>(human, H_BITS);
+    g_shot.interrupt = g_rate > 1.0f && !(bits & CAN_INTERRUPT) && MayInterrupt(human);
+    if (g_shot.interrupt) bits |= CAN_INTERRUPT;
     g_shot.type = type;
     return true;
 }
@@ -98,12 +132,32 @@ static void Measure(bool alternate)
             alternate ? ", alternate" : "", shortest);
 }
 
+// For the log: what the game waits for, when it is not the trigger or the delay.
+static void Explain()
+{
+    static ULONGLONG next = 0;
+    static int lines = 0;
+    const int now = At<int>(g_base, NOW_RVA), at = At<int>(g_shot.weapon, W_NEXT);
+    if (g_rate <= 1.0f || lines >= 40 || GetTickCount64() < next) return;
+    if ((At<unsigned char>(g_shot.weapon, W_BITS) & USED) || (at >= 0 && at > now)) return;
+    next = GetTickCount64() + 1000;
+    ++lines;
+    void* skeleton = Skeleton(g_shot.human);
+    Log("no shot: clip %d, melee %d, animation bits %08X, actions%s%s%s%s%s", At<int>(g_shot.weapon, W_CLIP),
+        At<short>(g_shot.human, H_MELEE), skeleton ? At<unsigned>(skeleton, SKELETON_BLOCKS) : 0,
+        IsPlaying(g_shot.human, 0x1D80) ? " 1D80" : "", IsPlaying(g_shot.human, 0x25D) ? " 25D" : "",
+        IsPlaying(g_shot.human, 0x25E) ? " 25E" : "", IsPlaying(g_shot.human, RELOADING) ? " 1D5B" : "",
+        IsPlaying(g_shot.human, RELOADING_2) ? " 1D56" : "");
+}
+
 static void __cdecl AfterShot()
 {
     void* type = g_shot.type;
     if (!type) return;
     if (At<int>(g_shot.weapon, W_NEXT) != g_shot.next) Measure(false);
     else if (At<int>(g_shot.weapon, W_NEXT_ALT) != g_shot.nextAlt) Measure(true);
+    else Explain();
+    if (g_shot.interrupt) At<unsigned char>(g_shot.human, H_BITS) &= (unsigned char)~CAN_INTERRUPT;
     At<unsigned short>(type, T_DELAY)     = g_shot.delay;
     At<unsigned short>(type, T_DELAY_ALT) = g_shot.delayAlt;
     At<int>(type, T_DELAY_BURST)          = g_shot.delayBurst;
@@ -154,31 +208,10 @@ void SetWeapon(WeaponSetting which, float value)
     }
 }
 
-// Letting go of the trigger makes the game wait up to 400 ms, whatever the weapon's own
-// delay is. So bring the next shot forward to where the fire rate puts it.
-static void Hurry(void* weapon, unsigned next, int delay)
-{
-    if (delay <= 0) return;
-    int& at = At<int>(weapon, next);
-    const int now = At<int>(g_base, NOW_RVA), wait = Faster(delay);
-    if (at >= 0 && at - now > wait && at - now < 10000) at = now + wait;
-}
-
 void UpdateWeapon(bool coop)
 {
     g_suspended = coop;
     if (coop || !g_base) return;
-    if (g_rate > 1.0f) {
-        void* weapon = CurrentWeapon(GetCurrentPlayer());
-        void* type = weapon ? At<void*>(weapon, W_TYPE) : nullptr;
-        if (type) {
-            int delay = At<unsigned short>(type, T_DELAY);
-            if (At<unsigned>(type, T_TRIGGER) == TRIGGER_BURST && At<int>(type, T_DELAY_BURST) > delay)
-                delay = At<int>(type, T_DELAY_BURST);
-            Hurry(weapon, W_NEXT, delay);
-            Hurry(weapon, W_NEXT_ALT, At<unsigned short>(type, T_DELAY_ALT));
-        }
-    }
     if (!g_noOverheating) return;
     // Cools down what was hot already. Not to 0, so that the game itself notices the end
     // and lets it fire again.

@@ -526,7 +526,7 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
     if (Choice("Pedestrians", peds, PEDS, 4, "Only for new ones")) PostCommand(Command::PedType, peds);
     static const char* const CROWD_NAMES[] = { "Normal", "x1.5", "x2", "x3", "None", "Half" };
     static const float CROWD[] = { 1.0f, 1.5f, 2.0f, 3.0f, 0.0f, 0.5f };
-    Factor("Crowds", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, 6, "How many pedestrians. Takes a while");
+    Factor("Crowds", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, 6, "The game stops at 150 people in all");
     Factor("Traffic", WorldSetting::Traffic, CROWD, CROWD_NAMES, 6, "How many cars. Takes a while");
     static const char* const PATROL_NAMES[] = { "Normal", "None" };
     static const float PATROL[] = { 1.0f, 0.0f };

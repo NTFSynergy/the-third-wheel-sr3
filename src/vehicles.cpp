@@ -21,6 +21,7 @@ static const unsigned RELEASE_RVA     = 0x00BBA530 - BASE; // drops the cheat's 
 static const unsigned NULL_HANDLE_RVA = 0x011414D8 - BASE;
 static const unsigned SIMULATE_RVA    = 0x00A857D0 - BASE; // one step of one vehicle, holds it to its top speed
 static const unsigned REPAIR_RVA      = 0x00A9E9F0 - BASE; // as the cheat Fixer Up
+static const unsigned DAMAGE_PART_RVA = 0x00A8EF20 - BASE; // damages one part of a vehicle
 static const unsigned SET_POWER_RVA   = 0x00ABAC20 - BASE; // as Lua vehicle_set_torque_multiplier
 
 // Cheat state: +0 stage (0 idle, 1 requested, 2 loading), +4 vehicle type,
@@ -33,7 +34,8 @@ static const unsigned O_POSITION = 0x40, O_MATRIX = 0x4C, O_FORWARD = 0x64;
 static const unsigned P_VEHICLE = 0x16C0, P_VEHICLE_2 = 0x16D8; // handles in the player; second first
 
 // Vehicle fields, from the Lua functions vehicle_set_bulletproof_glass and so on.
-static const unsigned CAR_BITS_GLASS = 0x1D7A, BIT_GLASS = 0x10;
+static const unsigned CAR_BITS_GLASS = 0x1D7A, BIT_GLASS = 0x10; // on its own only less damage
+static const unsigned PART_BITS = 0xF0, PART_IS_GLASS = 0x40;
 static const unsigned CAR_BITS_FLIP  = 0x1D7D, BIT_NO_FLIP = 0x08;
 static const unsigned CAR_BITS_TYRES = 0x1D7B, BIT_NEVER_FLAT = 0x01;
 // Wheels: pointer to a list with the count at +0x20 and the wheels from +0x24.
@@ -247,6 +249,24 @@ static void __cdecl SimulateDetour(unsigned char* car, float step)
     nitro = nitroWas;
 }
 
+// thiscall with eight arguments on the stack, so fastcall with an unused second one matches.
+// Returns whether the part was damaged.
+typedef unsigned (__fastcall *DamagePartFn)(void* part, void*, void* car, void*, void*, int, int, void*, void*, void*);
+static DamagePartFn g_originalDamagePart = nullptr;
+
+static unsigned __fastcall DamagePartDetour(void* part, void* edx, void* car, void* by, void* with, int damage,
+                                            int kind, void* a, void* b, void* c)
+{
+    if (car && car == g_carObject && g_want[(int)VehicleSetting::BulletproofGlass] != 0.0f
+        && (At<unsigned>(part, PART_BITS) & PART_IS_GLASS)) {
+        static bool logged = false;
+        if (!logged) Log("vehicle: glass kept whole, kind %d, damage %d", kind, damage);
+        logged = true;
+        return 0;
+    }
+    return g_originalDamagePart(part, edx, car, by, with, damage, kind, a, b, c);
+}
+
 void StartVehicleHook(unsigned char* exeBase)
 {
     g_base = exeBase;
@@ -259,4 +279,8 @@ void StartVehicleHook(unsigned char* exeBase)
     s = MH_CreateHook(target, (void*)&SimulateDetour, (void**)&g_originalSimulate);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("top speed hook: %s", MH_StatusToString(s));
+    target = exeBase + DAMAGE_PART_RVA;
+    s = MH_CreateHook(target, (void*)&DamagePartDetour, (void**)&g_originalDamagePart);
+    if (s == MH_OK) s = MH_EnableHook(target);
+    Log("glass hook: %s", MH_StatusToString(s));
 }
