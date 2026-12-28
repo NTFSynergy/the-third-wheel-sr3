@@ -21,6 +21,14 @@ writes the reason to `TheThirdWheel.log`.
 Other releases, such as GOG, have not been tried. *The Third Remastered* and the
 DirectX 9 exe do not work.
 
+## Together with other mods
+
+From 0.12.0 on it is meant to work with the
+[SRTT Limit Adjuster](https://github.com/MadeOfPuddin/SRTT-LimitAdjuster) and the
+[SRTT Packfile Loader](https://github.com/MadeOfPuddin/SRTT-PackfileLoader). You do not need
+them. Cheats, weapons and vehicles that mods add to the game's cheat table show up in the
+menu too.
+
 ## Install
 
 1. Put the 32-bit `dinput8.dll` of the

@@ -1,4 +1,4 @@
-Teleporting, tuned vehicles, frozen timers and slow motion.
+Teleporting, tuned vehicles, frozen timers, slow motion and weapons that never overheat. The first release since 0.9.0; 0.10 and 0.11 were test versions.
 
 **It still does not mark your save as cheated.** Back up your saves anyway.
 
@@ -7,11 +7,14 @@ Teleporting, tuned vehicles, frozen timers and slow motion.
 - **Vehicles**: top speed up to x3, engine power up to x5, bulletproof glass, strong tyres, no flipping.
 - **Freeze timers**: stops countdowns where running out of time means failing, in activities and missions.
 - **Protect allies**: keeps those alive you have to look after in Heli Assault, Guardian Angel and Trafficking.
+- **Weapons**: no overheating, and a fire rate up to x5. Only for your own shots, vehicle guns included.
 - **Game speed**: from 25% to 200%.
-- **World**: fewer or no pedestrians and cars, no police or gang patrols.
+- **World**: none, half or up to three times the pedestrians and cars, no police or gang patrols.
 - **Player**: super powered, a mode the game has for missions.
 
 ### Changed
+- Works with the [SRTT Limit Adjuster](https://github.com/MadeOfPuddin/SRTT-LimitAdjuster). Before, the menu did not start with it. Cheats, weapons and vehicles that mods add to the game's cheat table show up in the menu.
+- Windows shows the name, version and author of the file, and the hashes are listed below. If your antivirus complains, see [Antivirus warnings](https://github.com/NTFSynergy/the-third-wheel-sr3#antivirus-warnings).
 - The "More cheats" page is gone. Duplicates were removed and the rest moved to the page where it belongs. If you had one of the duplicates switched on there, for example Never Die, switch it on again on its page.
 
 ### Good to know

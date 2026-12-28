@@ -13,14 +13,12 @@ struct Probe { unsigned at; unsigned char opcode; unsigned target; };
 static const unsigned char CALL = 0xE8; // relative
 static const unsigned char PUSH = 0x68, LOAD_AL = 0xA0, LOAD_EAX = 0xA1, STORE_AL = 0xA2,
                            SET_EAX = 0xB8, FLOAT_1 = 0x0D, // xmm1
-                           SET_ECX = 0xB9, SET_ESI = 0xBE, SET_EDI = 0xBF;
+                           SET_ECX = 0xB9, SET_EDI = 0xBF;
 static const Probe PROBES[] = {
     { 0x006F8812, PUSH,     0x048FE788 }, // cheat flags
     { 0x006FA93B, PUSH,     0x048FE778 }, // number of cheats
-    { 0x006FA940, PUSH,     0x048FE7C8 }, // cheat table
     { 0x006F7150, LOAD_AL,  0x048FE774 }, // cheated mark
     { 0x006FA475, STORE_AL, 0x048FE775 }, // co-op
-    { 0x006FA420, SET_ESI,  0x048FE83C }, // first cheat's off function
     { 0x007EC356, SET_ECX,  0x05AF0AC8 }, // timer update: finished callbacks
     { 0x0086AE4F, CALL,     0x0087AA60 }, // game clock, time left
     { 0x0086AD91, LOAD_EAX, 0x05EFD634 }, // second game time
@@ -65,6 +63,7 @@ static const Probe PROBES[] = {
     { 0x006F977E, CALL,     0x00852800 }, // mark object
     { 0x005F7F0E, CALL,     0x00BBA530 }, // release assets
 };
+static const Probe CHEAT_TABLE = { 0x006FA940, PUSH, 0x048FE7C8 }; // may be moved, see CheatTable
 static const unsigned LAST_ADDRESS = 0x05EFE000; // everything used lies below this
 
 static bool Matches(const unsigned char* exeBase, const Probe& p)
@@ -75,6 +74,27 @@ static bool Matches(const unsigned char* exeBase, const Probe& p)
     const unsigned expected = p.opcode == CALL ? p.target - (p.at + 5)
         : p.target - BASE + (unsigned)(size_t)exeBase;
     return code[0] == p.opcode && operand == expected;
+}
+
+// Other mods, such as the SRTT Limit Adjuster, move the cheat table to make room for
+// more cheats and change the instructions that name it. Two of them have to agree.
+static const unsigned TABLE_PUSH = 0x006FA940 - BASE;   // push table
+static const unsigned OFF_SET_ESI = 0x006FA420 - BASE;  // mov esi, table + E_OFF
+static const unsigned CHEAT_OFF = 0x74;
+
+unsigned char* CheatTable(unsigned char* exeBase)
+{
+    unsigned table, off;
+    memcpy(&table, exeBase + TABLE_PUSH + 1, sizeof(table));
+    memcpy(&off, exeBase + OFF_SET_ESI + 1, sizeof(off));
+    if (exeBase[TABLE_PUSH] != PUSH || exeBase[OFF_SET_ESI] != 0xBE
+        || !table || off != table + CHEAT_OFF) return nullptr;
+    return (unsigned char*)(size_t)table;
+}
+
+static const char* IsLoaded(const char* module)
+{
+    return GetModuleHandleA(module) ? "yes" : "no";
 }
 
 bool IsKnownGame(unsigned char* exeBase)
@@ -93,13 +113,19 @@ bool IsKnownGame(unsigned char* exeBase)
         failed = 0;
         for (const Probe& p : PROBES)
             if (!Matches(exeBase, p)) { if (!failed++) wrong = &p; }
-        if (!failed) return true;
+        if (!CheatTable(exeBase) && !failed++) wrong = &CHEAT_TABLE;
+        if (!failed) {
+            Log("cheat table %s; Limit Adjuster: %s, Packfile Loader: %s",
+                CheatTable(exeBase) == exeBase + (CHEAT_TABLE.target - BASE) ? "in its usual place"
+                : "moved by another mod", IsLoaded("LimitAdjuster.asi"), IsLoaded("PackfileLoader.asi"));
+            return true;
+        }
         Sleep(100);
     }
     const unsigned char* c = exeBase + (wrong->at - BASE);
     Log("this game version is not supported, not starting: %d of %d checks failed, first at"
         " 0x%08X: %02X %02X %02X %02X %02X (exe built 0x%08X, size 0x%X)", failed,
-        (int)(sizeof(PROBES) / sizeof(PROBES[0])), wrong->at, c[0], c[1], c[2], c[3], c[4],
+        (int)(sizeof(PROBES) / sizeof(PROBES[0])) + 1, wrong->at, c[0], c[1], c[2], c[3], c[4],
         nt->FileHeader.TimeDateStamp, size);
     return false;
 }

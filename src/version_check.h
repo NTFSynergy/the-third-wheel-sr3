@@ -5,3 +5,7 @@
 // taken from. Compares instructions in memory, because the exe file itself differs
 // between copies of the same version. Logs the reason when it is another one.
 bool IsKnownGame(unsigned char* exeBase);
+
+// The game's cheat table. Ask every time, another mod may have moved it. Null if the
+// game's code does not agree on where it is.
+unsigned char* CheatTable(unsigned char* exeBase);

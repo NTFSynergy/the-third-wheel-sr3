@@ -8,6 +8,7 @@
 #include "MinHook.h"
 #include "cheats.h"
 #include "vehicles.h"
+#include "version_check.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -16,7 +17,6 @@ static const unsigned BASE = 0x00400000;
 static const unsigned FLAGS_RVA       = 0x048FE788 - BASE;
 static const unsigned PED_TYPE_RVA    = 0x048FE7B0 - BASE;
 static const unsigned CHEAT_COUNT_RVA = 0x048FE778 - BASE;
-static const unsigned CHEAT_TABLE_RVA = 0x048FE7C8 - BASE;
 static const unsigned CHEAT_STRIDE    = 0x84;
 static const unsigned SAVE_FLAG_RVA   = 0x048FE774 - BASE; // set only by cheat_mark_session
 static const unsigned RESET_RVA       = 0x006F8800 - BASE;
@@ -251,7 +251,7 @@ static const unsigned E_DLC  = 0x6C; // char, -1 = not DLC
 static const unsigned E_ON   = 0x70;
 static const unsigned E_OFF  = 0x74; // null for one-shot cheats
 static const unsigned E_DATA = 0x7C;
-static const int      MAX_CHEATS = 200;
+static const int      MAX_CHEATS = 4096; // 200 in the game, more with the Limit Adjuster
 
 // second argument: 1 = the local player used it
 typedef void (__cdecl *CheatFn)(void* data, int local);
@@ -288,7 +288,7 @@ std::vector<std::string> ReadWantedCheats()
 // By function, so that it also covers the same cheat under another name.
 static bool IsRemembered(unsigned char* exeBase, int index)
 {
-    unsigned char* e = exeBase + CHEAT_TABLE_RVA + index * CHEAT_STRIDE;
+    unsigned char* e = CheatTable(exeBase) + index * CHEAT_STRIDE;
     switch (At<unsigned>(e, E_ON) - (unsigned)(size_t)exeBase + BASE) {
     case 0x006F72F0: // low gravity
     case 0x006F6B50: // raining peds
@@ -357,10 +357,10 @@ static std::string DisplayName(unsigned char* exeBase, unsigned char* entry)
 static void LoadCheatList(unsigned char* exeBase)
 {
     const int count = At<int>(exeBase, CHEAT_COUNT_RVA);
-    if (!g_list.empty() || count <= 0 || count > MAX_CHEATS) return;
+    if (!g_list.empty() || count <= 0 || count > MAX_CHEATS || !CheatTable(exeBase)) return;
     std::vector<GameCheat> list;
     for (int i = 0; i < count; ++i) {
-        unsigned char* e = exeBase + CHEAT_TABLE_RVA + i * CHEAT_STRIDE;
+        unsigned char* e = CheatTable(exeBase) + i * CHEAT_STRIDE;
         const char* name = (const char*)e + E_NAME;
         const void* end = memchr(name, 0, 0x21);
         GameCheat c;
@@ -395,11 +395,16 @@ void SetGameCheat(unsigned char* exeBase, int index, bool on, float spawnDistanc
     if (!g_player || index < 0 || index >= (int)g_list.size()) return;
     const GameCheat c = g_list[index];
     if (c.toggle ? c.on == on : !on) return;
-    unsigned char* e = exeBase + CHEAT_TABLE_RVA + index * CHEAT_STRIDE;
+    unsigned char* e = CheatTable(exeBase) + index * CHEAT_STRIDE;
     const CheatFn fn = (CheatFn)(size_t)At<unsigned>(e, on ? E_ON : E_OFF);
     if (!fn) return;
     if (on && !((bool (__cdecl*)(int))(exeBase + OWNS_DLC_RVA))(e[E_DLC])) {
         Log("game cheat %s: needs DLC that is not installed", c.name.c_str());
+        return;
+    }
+    // The table names a vehicle that is not there, for example from a removed mod.
+    if (c.kind == CheatKind::Vehicle && At<unsigned short>(e, E_DATA) == 0xFFFF) {
+        Log("game cheat %s: the game has no such vehicle", c.name.c_str());
         return;
     }
     if (c.kind == CheatKind::Vehicle && !PrepareVehicleCheat(spawnDistance)) {
@@ -443,7 +448,7 @@ static void TableCheatsOff(unsigned char* exeBase)
     g_restoreAt = 0;
     for (int i = 0; i < (int)g_list.size(); ++i) {
         if (!g_list[i].on) continue;
-        unsigned char* e = exeBase + CHEAT_TABLE_RVA + i * CHEAT_STRIDE;
+        unsigned char* e = CheatTable(exeBase) + i * CHEAT_STRIDE;
         Log("game cheat %s: off", g_list[i].name.c_str());
         ((CheatFn)(size_t)At<unsigned>(e, E_OFF))(e + E_DATA, 1);
         SetListed(i, false);
