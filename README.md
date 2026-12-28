@@ -48,7 +48,7 @@ The mouse works for everything except search.
 | Section | Contents |
 |---|---|
 | Player | God mode, never die, super powered mode, sprint, pratfalls, health, damage, size, cash, respect |
-| Weapons | Ammo, reload, one-hit kills, bloody mess, super explosions, every weapon in the game's cheat list |
+| Weapons | Ammo, reload, overheating, fire rate, one-hit kills, bloody mess, super explosions, every weapon in the game's cheat list |
 | Vehicles | No damage, smash, repair, infinite mass, bulletproof glass, strong tyres, no flipping, engine power, top speed, every vehicle in the cheat list, in front of you or in the garage |
 | World | Weather, time of day, pedestrian types, how full the streets are, patrols, slow and fast motion, protected allies, frozen timers, hidden HUD, low gravity, raining peds and the rest of the game's cheat list |
 | Teleport | Save places and go back to them, or go to the waypoint on the map, with your vehicle |
@@ -69,7 +69,7 @@ after loading a save. Delete the file to start with everything off.
 
 Not remembered: pratfalls, one-hit kills, vehicle smash, pedestrian types, low
 gravity, raining peds, player size, notoriety levels, time of day, frozen timers,
-super powered mode, engine power, top speed, crowds, traffic, patrols, game speed.
+super powered mode, engine power, top speed, fire rate, crowds, traffic, patrols, game speed.
 
 ## Pictures
 

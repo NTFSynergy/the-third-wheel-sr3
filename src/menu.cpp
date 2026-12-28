@@ -16,6 +16,7 @@
 #include "settings.h"
 #include "teleport.h"
 #include "vehicles.h"
+#include "weapons.h"
 #include "world.h"
 
 // Sizes are for a 720 pixel high screen and multiplied by g_scale.
@@ -233,6 +234,8 @@ static struct {
     bool halt = false;
     bool super = false;           // not remembered
     float world[(int)WorldSetting::Count] = { 1, 1, 1, 1, 1 }; // not remembered
+    bool cool = false;            // weapons
+    int  rate = 0;                // index in RATE; not remembered
     bool glass = false, noFlip = false, tyres = false;
     int  power = 0, speed = 0;    // index in POWER and TOP; not remembered
     std::vector<Settings::Place> places;
@@ -266,6 +269,7 @@ static Settings Current()
     for (const RememberedFlag& b : BITS)  s.*b.value = (M.bits & b.mask) != 0;
     s.haltNotoriety = M.halt;
     s.protectAllies = M.protect;
+    s.noOverheating = M.cool;
     s.bulletproofGlass = M.glass;
     s.noFlipping = M.noFlip;
     s.strongTyres = M.tyres;
@@ -294,6 +298,7 @@ void StartMenu()
     for (const auto& c : car)
         if (c.on) { c.mine = true; PostCommand(Command::Vehicle, (int)c.which, 1.0f); }
     M.places = s.places;
+    if (s.noOverheating) { M.cool = true; PostCommand(Command::Weapon, (int)WeaponSetting::NoOverheating, 1.0f); }
     if (s.haltNotoriety) { M.halt = true; PostCommand(Command::HaltNotorietyOn); }
     M.taken = (int)(s.damageTaken * 2.0f + 0.5f);
     M.dealt = (int)(s.damageDealt * 2.0f + 0.5f);
@@ -442,6 +447,14 @@ static void DrawWeapons(const std::vector<GameCheat>& cheats)
 {
     FlagToggle("Infinite ammo", FLAG_AMMO, "Grenades too");
     FlagToggle("No reload", FLAG_UNLIMITED_CLIP);
+    if (Toggle("No overheating", M.cool, "Guns of vehicles too")) {
+        M.cool = !M.cool;
+        PostCommand(Command::Weapon, (int)WeaponSetting::NoOverheating, M.cool ? 1.0f : 0.0f);
+    }
+    static const char* const RATE_NAMES[] = { "Normal", "x1.5", "x2", "x3", "x5" };
+    static const float RATE[] = { 1.0f, 1.5f, 2.0f, 3.0f, 5.0f };
+    if (Choice("Fire rate", M.rate, RATE_NAMES, 5, "Guns of vehicles too"))
+        PostCommand(Command::Weapon, (int)WeaponSetting::FireRate, RATE[M.rate]);
     FlagToggle("One-hit kills", FLAG_GOLDEN_GUN);
     FlagToggle("Bloody mess", FLAG_BLOODY_MESS);
     CheatRows(cheats, WEAPONS);
@@ -511,10 +524,10 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
     static const char* const PEDS[] = { "Normal", "Zombies", "Mascots", "Pimps and hos" };
     static int peds = 0;
     if (Choice("Pedestrians", peds, PEDS, 4, "Only for new ones")) PostCommand(Command::PedType, peds);
-    static const char* const CROWD_NAMES[] = { "Normal", "None", "Half" };
-    static const float CROWD[] = { 1.0f, 0.0f, 0.5f };
-    Factor("Crowds", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, 3, "How many pedestrians. Takes a while");
-    Factor("Traffic", WorldSetting::Traffic, CROWD, CROWD_NAMES, 3, "How many cars. Takes a while");
+    static const char* const CROWD_NAMES[] = { "Normal", "x1.5", "x2", "x3", "None", "Half" };
+    static const float CROWD[] = { 1.0f, 1.5f, 2.0f, 3.0f, 0.0f, 0.5f };
+    Factor("Crowds", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, 6, "How many pedestrians. Takes a while");
+    Factor("Traffic", WorldSetting::Traffic, CROWD, CROWD_NAMES, 6, "How many cars. Takes a while");
     static const char* const PATROL_NAMES[] = { "Normal", "None" };
     static const float PATROL[] = { 1.0f, 0.0f };
     Factor("Police patrols", WorldSetting::Police, PATROL, PATROL_NAMES, 2, "Not those that come for you");

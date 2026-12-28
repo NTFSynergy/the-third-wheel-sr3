@@ -1,4 +1,5 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
+#include "MinHook.h"
 #include "world.h"
 
 void Log(const char* fmt, ...); // main.cpp
@@ -27,8 +28,17 @@ template <class T> struct Held {
     }
 };
 
-static Held<float> g_traffic = { 0x0130CAC0 - BASE, 1.0f, false, 0.0f, 0.0f };
-static Held<float> g_peds    = { 0x0130CAC4 - BASE, 1.0f, false, 0.0f, 0.0f };
+// How many cars and pedestrians the game wants around the player right now. It asks these
+// all the time, and creates or removes some until the number fits. The densities for
+// scripts are only upper limits, so more than normal is not possible with them.
+static const unsigned WANTED_CARS_RVA = 0x0090F900 - BASE;
+static const unsigned WANTED_PEDS_RVA = 0x0090F680 - BASE;
+typedef unsigned (__cdecl *WantedCarsFn)(void* zone);
+typedef unsigned (__cdecl *WantedPedsFn)(void* zone, int forTwo);
+static WantedCarsFn g_originalWantedCars = nullptr;
+static WantedPedsFn g_originalWantedPeds = nullptr;
+static float g_traffic = 1.0f, g_peds = 1.0f;
+
 // Real time is divided by this. Menus have their own clock.
 static Held<float> g_divisor = { 0x0473232C - BASE, 1.0f, false, 0.0f, 0.0f };
 static Held<unsigned char> g_patrols[] = {
@@ -40,13 +50,38 @@ static Held<unsigned char> g_patrols[] = {
 };
 static bool g_suspended = false;
 
+static unsigned __cdecl WantedCarsDetour(void* zone)
+{
+    const unsigned n = g_originalWantedCars(zone);
+    return g_suspended || g_traffic == 1.0f ? n : (unsigned)((float)n * g_traffic);
+}
+
+static unsigned __cdecl WantedPedsDetour(void* zone, int forTwo)
+{
+    const unsigned n = g_originalWantedPeds(zone, forTwo);
+    return g_suspended || g_peds == 1.0f ? n : (unsigned)((float)n * g_peds);
+}
+
+static void Hook(const char* name, void* target, void* detour, void** original)
+{
+    MH_STATUS s = MH_CreateHook(target, detour, original);
+    if (s == MH_OK) s = MH_EnableHook(target);
+    Log("%s hook: %s", name, MH_StatusToString(s));
+}
+
+void StartWorldHooks(unsigned char* exeBase)
+{
+    Hook("traffic", exeBase + WANTED_CARS_RVA, (void*)&WantedCarsDetour, (void**)&g_originalWantedCars);
+    Hook("pedestrians", exeBase + WANTED_PEDS_RVA, (void*)&WantedPedsDetour, (void**)&g_originalWantedPeds);
+}
+
 void SetWorld(WorldSetting which, float factor)
 {
     static const char* const NAMES[] = { "traffic", "pedestrians", "police patrols", "gang patrols", "game speed" };
     if (which >= WorldSetting::Count || !(factor >= 0.0f && factor <= 4.0f)) return;
     switch (which) {
-    case WorldSetting::Traffic:     g_traffic.factor = factor; break;
-    case WorldSetting::Pedestrians: g_peds.factor = factor; break;
+    case WorldSetting::Traffic:     g_traffic = factor; break;
+    case WorldSetting::Pedestrians: g_peds = factor; break;
     case WorldSetting::Police:      g_patrols[0].factor = factor; break;
     case WorldSetting::Gangs:
         for (int i = 1; i < 5; ++i) g_patrols[i].factor = factor;
@@ -64,8 +99,6 @@ void SuspendWorld(bool suspend) { g_suspended = suspend; }
 
 void UpdateWorld(unsigned char* exeBase)
 {
-    g_traffic.Update(exeBase, !g_suspended);
-    g_peds.Update(exeBase, !g_suspended);
     g_divisor.Update(exeBase, !g_suspended);
     for (auto& p : g_patrols) p.Update(exeBase, !g_suspended);
 }

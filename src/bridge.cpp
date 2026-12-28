@@ -11,6 +11,7 @@
 #include "throttle.h"
 #include "timers.h"
 #include "vehicles.h"
+#include "weapons.h"
 #include "world.h"
 
 void Log(const char* fmt, ...); // main.cpp
@@ -64,6 +65,7 @@ static void Execute(const Request& r, unsigned char* base)
     case Command::SuperPowered: SetSuperPowered(r.i != 0); break;
     case Command::World:        SetWorld((WorldSetting)r.i, r.f); break;
     case Command::Vehicle:      SetVehicle((VehicleSetting)r.i, r.f); break;
+    case Command::Weapon:       SetWeapon((WeaponSetting)r.i, r.f); break;
     case Command::SetNotoriety: SetNotorietyLevel((unsigned)r.i, r.f); break;
     case Command::CheatFlagOn:  SetCheatFlag(base, (unsigned)r.i, true); break;
     case Command::CheatFlagOff: SetCheatFlag(base, (unsigned)r.i, false); break;
@@ -125,6 +127,7 @@ void RunTickBridge(unsigned char* exeBase)
     ApplyCheats(exeBase);
     UpdateWorld(exeBase);
     UpdateVehicle(coop);
+    UpdateWeapon(coop);
     UpdateTeleport(exeBase, coop);
 
     // The game writes the byte when its own halt ends, so reapply every tick.

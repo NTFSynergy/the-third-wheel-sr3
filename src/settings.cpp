@@ -18,6 +18,7 @@ static const Switch SWITCHES[] = {
     { "vehicle_no_damage", &Settings::vehicleNoDamage },
     { "halt_notoriety",    &Settings::haltNotoriety },
     { "protect_allies",    &Settings::protectAllies },
+    { "no_overheating",    &Settings::noOverheating },
     { "bulletproof_glass", &Settings::bulletproofGlass },
     { "no_flipping",       &Settings::noFlipping },
     { "strong_tyres",      &Settings::strongTyres },

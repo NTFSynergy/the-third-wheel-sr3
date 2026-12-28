@@ -15,6 +15,8 @@
 #include "timers.h"
 #include "vehicles.h"
 #include "version_check.h"
+#include "weapons.h"
+#include "world.h"
 
 // Runs once per game tick. Addresses have the image base 0x00400000 in them.
 static const uintptr_t VA_TICK = 0x00608DC0;
@@ -80,6 +82,8 @@ static DWORD WINAPI Init(LPVOID)
         StartVehicleHook((unsigned char*)g_base);
         StartTimerHooks((unsigned char*)g_base);
         StartProtectHooks((unsigned char*)g_base);
+        StartWorldHooks((unsigned char*)g_base);
+        StartWeaponHook((unsigned char*)g_base);
         ReadGameArt();
         StartOverlay();
         StartInputBlock();
