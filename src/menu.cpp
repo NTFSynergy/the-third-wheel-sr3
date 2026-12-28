@@ -422,7 +422,7 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
     BitToggle("God mode", PLAYER_INVULNERABLE, "No damage at all");
     BitToggle("Never die", PLAYER_NEVER_DIE, "You take damage but survive it");
     FlagToggle("Infinite sprint", FLAG_SPRINT);
-    if (Toggle("Super powered", M.super, "A mode the game has for missions")) {
+    if (Toggle("Super powered", M.super, "Runs faster, cars do not knock you over")) {
         M.super = !M.super;
         PostCommand(Command::SuperPowered, M.super);
     }
@@ -474,7 +474,7 @@ static void DrawVehicles(const std::vector<GameCheat>& cheats)
     FlagToggle("No damage", FLAG_VEHICLE_NO_DMG, HELP);
     FlagToggle("Smash", FLAG_VEHICLE_SMASH, HELP);
     CarToggle("Bulletproof glass", M.glass, VehicleSetting::BulletproofGlass, HELP);
-    CarToggle("Strong tyres", M.tyres, VehicleSetting::StrongTyres, HELP);
+    CarToggle("Strong tyres", M.tyres, VehicleSetting::StrongTyres, "Never flat. A flat one gets the vehicle repaired");
     CarToggle("No flipping", M.noFlip, VehicleSetting::NoFlipping, HELP);
     static const char* const POWER_NAMES[] = { "Normal", "x1.5", "x2", "x3", "x5" };
     static const float POWER[] = { 1.0f, 1.5f, 2.0f, 3.0f, 5.0f };

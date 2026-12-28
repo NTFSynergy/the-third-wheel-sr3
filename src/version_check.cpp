@@ -59,6 +59,7 @@ static const Probe PROBES[] = {
     { 0x006FA3EC, CALL,     0x006FA150 }, // vehicle cheat, last step
     { 0x00608706, CALL,     0x004DBC90 }, // find vehicle
     { 0x0063F320, CALL,     0x00A866A0 }, // move vehicle
+    { 0x006F9DB4, CALL,     0x00A9E9F0 }, // repair vehicle
     { 0x00A637F7, CALL,     0x00A86930 }, // hide vehicle
     { 0x006F977E, CALL,     0x00852800 }, // mark object
     { 0x005F7F0E, CALL,     0x00BBA530 }, // release assets

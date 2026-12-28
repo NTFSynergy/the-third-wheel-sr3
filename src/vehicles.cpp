@@ -20,6 +20,7 @@ static const unsigned SET_MARK_RVA    = 0x00852800 - BASE; // object bit set whi
 static const unsigned RELEASE_RVA     = 0x00BBA530 - BASE; // drops the cheat's asset request
 static const unsigned NULL_HANDLE_RVA = 0x011414D8 - BASE;
 static const unsigned SIMULATE_RVA    = 0x00A857D0 - BASE; // one step of one vehicle, holds it to its top speed
+static const unsigned REPAIR_RVA      = 0x00A9E9F0 - BASE; // as the cheat Fixer Up
 static const unsigned SET_POWER_RVA   = 0x00ABAC20 - BASE; // as Lua vehicle_set_torque_multiplier
 
 // Cheat state: +0 stage (0 idle, 1 requested, 2 loading), +4 vehicle type,
@@ -34,7 +35,11 @@ static const unsigned P_VEHICLE = 0x16C0, P_VEHICLE_2 = 0x16D8; // handles in th
 // Vehicle fields, from the Lua functions vehicle_set_bulletproof_glass and so on.
 static const unsigned CAR_BITS_GLASS = 0x1D7A, BIT_GLASS = 0x10;
 static const unsigned CAR_BITS_FLIP  = 0x1D7D, BIT_NO_FLIP = 0x08;
-static const unsigned CAR_TYRES = 0x1544, T_DAMAGE = 0x1D4; // pointer, damage multiplier in it
+static const unsigned CAR_BITS_TYRES = 0x1D7B, BIT_NEVER_FLAT = 0x01;
+// Wheels: pointer to a list with the count at +0x20 and the wheels from +0x24.
+static const unsigned CAR_WHEELS = 0x7FC, WHEELS_COUNT = 0x20, WHEELS_FIRST = 0x24;
+static const unsigned WHEEL_BITS = 0xF0, BIT_FLAT = 0x01000000;
+static const unsigned CAR_LOADED = 0xBD0; // 1 = complete
 
 // The vehicle's type, shared by all of the same kind, with its top speeds.
 static const unsigned CAR_TYPE = 0xBF4, TYPE_TOP_SPEED = 0x878, TYPE_TOP_SPEED_NITRO = 0x87C;
@@ -45,6 +50,7 @@ typedef unsigned char* (__cdecl *FindFn)(unsigned lo, unsigned hi, int);
 typedef void (__cdecl *TeleportFn)(void* vehicle, float x, float y, float z,
                                    const float* matrix, int, int);
 typedef void (__cdecl *SetPowerFn)(void* vehicle, float multiplier);
+typedef void (__cdecl *RepairFn)(void* vehicle, float share, int, int, int);
 typedef void (__cdecl *SetHiddenFn)(unsigned lo, unsigned hi, int hidden, int);
 typedef void (__cdecl *SetMarkFn)(void* object, int on);
 typedef void (__cdecl *ReleaseFn)(void* request);
@@ -146,8 +152,7 @@ bool MoveVehicleHere(const unsigned (&handle)[2], float distance)
 static float    g_want[(int)VehicleSetting::Count] = { 0.0f, 0.0f, 0.0f, 1.0f, 1.0f };
 static unsigned g_car[2] = {};      // the one that was changed
 static std::atomic<void*> g_carObject(nullptr);
-static bool     g_glassSet, g_flipSet; // by us, so undone by us
-static float    g_tyresWas;            // 0 = not changed
+static bool     g_glassSet, g_flipSet, g_tyresSet; // by us, so undone by us
 static bool     g_powerChanged = false;
 
 static void HoldBit(unsigned char& bits, unsigned bit, bool on, bool& ours)
@@ -156,10 +161,16 @@ static void HoldBit(unsigned char& bits, unsigned bit, bool on, bool& ours)
     if (!on && ours) { bits &= (unsigned char)~bit; ours = false; }
 }
 
-static float* TyreDamage(unsigned char* car)
+static bool HasFlatTyre(unsigned char* car)
 {
-    unsigned char* tyres = At<unsigned char*>(car, CAR_TYRES);
-    return tyres ? &At<float>(tyres, T_DAMAGE) : nullptr;
+    unsigned char* wheels = At<unsigned char*>(car, CAR_WHEELS);
+    if (car[CAR_LOADED] != 1 || !wheels) return false;
+    const unsigned count = At<unsigned>(wheels, WHEELS_COUNT);
+    for (unsigned i = 0; i < count && i < 40; ++i) {
+        unsigned char* wheel = At<unsigned char*>(wheels, WHEELS_FIRST + i * 4);
+        if (wheel && (At<unsigned>(wheel, WHEEL_BITS) & BIT_FLAT)) return true;
+    }
+    return false;
 }
 
 static void ApplyToCar(unsigned char* car, bool on)
@@ -167,14 +178,13 @@ static void ApplyToCar(unsigned char* car, bool on)
     const auto wants = [on](VehicleSetting s) { return on && g_want[(int)s] != 0.0f; };
     HoldBit(car[CAR_BITS_GLASS], BIT_GLASS, wants(VehicleSetting::BulletproofGlass), g_glassSet);
     HoldBit(car[CAR_BITS_FLIP], BIT_NO_FLIP, wants(VehicleSetting::NoFlipping), g_flipSet);
-    if (float* tyres = TyreDamage(car)) {
-        if (wants(VehicleSetting::StrongTyres)) {
-            if (g_tyresWas == 0.0f) g_tyresWas = *tyres;
-            *tyres = 0.001f;
-        } else if (g_tyresWas != 0.0f) {
-            *tyres = g_tyresWas;
-            g_tyresWas = 0.0f;
-        }
+    HoldBit(car[CAR_BITS_TYRES], BIT_NEVER_FLAT, wants(VehicleSetting::StrongTyres), g_tyresSet);
+    // Those that were flat already. The game only repairs whole vehicles.
+    static ULONGLONG nextRepair = 0;
+    if (wants(VehicleSetting::StrongTyres) && GetTickCount64() >= nextRepair && HasFlatTyre(car)) {
+        Log("vehicle: flat tyre, repairing");
+        ((RepairFn)(g_base + REPAIR_RVA))(car, 1.0f, -1, 1, 1);
+        nextRepair = GetTickCount64() + 3000;
     }
     // Not every tick. The game skips it while the vehicle is still loading.
     static ULONGLONG next = 0;
@@ -203,8 +213,7 @@ void UpdateVehicle(bool coop)
         if (unsigned char* old = Find(g_car)) ApplyToCar(old, false);
         g_car[0] = g_car[1] = 0;
         g_carObject = nullptr;
-        g_powerChanged = g_glassSet = g_flipSet = false;
-        g_tyresWas = 0.0f;
+        g_powerChanged = g_glassSet = g_flipSet = g_tyresSet = false;
         unsigned char* car = Find(now);
         if (!car) return;
         memcpy(g_car, now, sizeof(now));
