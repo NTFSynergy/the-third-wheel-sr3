@@ -23,10 +23,11 @@ DirectX 9 exe do not work.
 
 ## Together with other mods
 
-From 0.12.0 on it is meant to work with the
-[SRTT Limit Adjuster](https://github.com/MadeOfPuddin/SRTT-LimitAdjuster) and the
-[SRTT Packfile Loader](https://github.com/MadeOfPuddin/SRTT-PackfileLoader). You do not need
-them. Cheats, weapons and vehicles that mods add to the game's cheat table show up in the
+From 0.12.0 on it works with MadeOfPuddin's
+[Limit Adjuster](https://github.com/MadeOfPuddin/SRTT-LimitAdjuster),
+[Packfile Loader](https://github.com/MadeOfPuddin/SRTT-PackfileLoader) and
+[User Track Player](https://github.com/MadeOfPuddin/SRTT-UserTrackPlayer) (tested with 1.0.2,
+1.0.2 and 1.1.0). You do not need them. Cheats, weapons and vehicles that mods add to the game's cheat table show up in the
 menu too.
 
 ## Install

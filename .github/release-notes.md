@@ -4,7 +4,7 @@ Teleporting, tuned vehicles, frozen timers, slow motion and weapons that never o
 
 ### New
 - **Teleport**: save places and go back to them, or go to the waypoint you set on the map. Your vehicle comes along.
-- **Vehicles**: top speed up to x3, engine power up to x5, bulletproof glass, strong tyres, no flipping.
+- **Vehicles**: top speed up to x3, engine power up to x5, bulletproof glass, tyres that never go flat, no flipping. With strong tyres on, a car with a flat tyre gets repaired.
 - **Freeze timers**: stops countdowns where running out of time means failing, in activities and missions.
 - **Protect allies**: keeps those alive you have to look after in Heli Assault, Guardian Angel and Trafficking.
 - **Weapons**: no overheating, and a fire rate up to x5. Only for your own shots, vehicle guns included.
@@ -13,12 +13,13 @@ Teleporting, tuned vehicles, frozen timers, slow motion and weapons that never o
 - **Player**: super powered, a mode the game has for missions.
 
 ### Changed
-- Works with the [SRTT Limit Adjuster](https://github.com/MadeOfPuddin/SRTT-LimitAdjuster). Before, the menu did not start with it. Cheats, weapons and vehicles that mods add to the game's cheat table show up in the menu.
+- Works with MadeOfPuddin's [Limit Adjuster](https://github.com/MadeOfPuddin/SRTT-LimitAdjuster), [Packfile Loader](https://github.com/MadeOfPuddin/SRTT-PackfileLoader) and [User Track Player](https://github.com/MadeOfPuddin/SRTT-UserTrackPlayer). Before, the menu did not start with the Limit Adjuster. Cheats, weapons and vehicles that mods add to the game's cheat table show up in the menu.
 - Windows shows the name, version and author of the file, and the hashes are listed below. If your antivirus complains, see [Antivirus warnings](https://github.com/NTFSynergy/the-third-wheel-sr3#antivirus-warnings).
 - The "More cheats" page is gone. Duplicates were removed and the rest moved to the page where it belongs. If you had one of the duplicates switched on there, for example Never Die, switch it on again on its page.
 
 ### Good to know
-- Tested in the game: teleporting, top speed, engine power, slow motion, and frozen timers in Insurance Fraud, Snatch, Mayhem, Tank Mayhem, Genki and Trail Blazing. The rest is new and less tested; please report what does not work.
+- Not tested in the game yet: frozen timers in story missions, and Protect allies for the homies in Heli Assault, in Guardian Angel and in Trafficking. Please report how they do.
+- The game stops at about 150 people in all, so crowds above double make little difference.
 - Better not teleport during a mission, its script may not expect it.
 - For single player. Cheats switch off in co-op; that part has not been tested with a second player.
 
