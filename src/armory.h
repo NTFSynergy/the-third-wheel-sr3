@@ -8,7 +8,7 @@
 struct ArmoryWeapon {
     std::string name;  // from weapons.xtbl
     std::string label; // as the game shows it, or name
-    bool usual;        // the game has a cheat for it
+    bool usual;        // has a cheat, or is known to work without one
 };
 
 // Any thread. Usual ones first. Empty until the game has loaded its tables.
@@ -18,3 +18,7 @@ std::vector<ArmoryWeapon> ReadArmory();
 void UpdateArmory(unsigned char* exeBase);
 void GiveWeapon(unsigned char* exeBase, int index); // index in ReadArmory()
 void RefillAmmo(unsigned char* exeBase);            // every weapon and grenade carried
+
+// One in each hand, for the weapons where the game allows it with the last upgrade.
+void SetDualWield(bool on);
+void UpdateDualWield(unsigned char* exeBase, bool coop);

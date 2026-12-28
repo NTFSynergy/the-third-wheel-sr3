@@ -69,6 +69,10 @@ static const Probe PROBES[] = {
     { 0x00A8DE79, CALL,     0x00A8BF00 }, // and of the parts on it
     { 0x0097D88A, CALL,     0x00507100 }, // party of a human
     { 0x0097D8D9, CALL,     0x00507040 }, // next follower
+    { 0x00600633, CALL,     0x00600260 }, // dual wield
+    { 0x00600312, CALL,     0x005FF6E0 }, // equip slot
+    { 0x0066A414, CALL,     0x00AC0970 }, // vehicle type
+    { 0x006F780D, CALL,     0x006F74C0 }, // vehicle cheat
     { 0x006F69C8, CALL,     0x00B800B0 }, // weapon cheat: weapon from name
     { 0x006F6A1E, CALL,     0x005FE0D0 }, // weapon in a slot
     { 0x006F6A3B, CALL,     0x009BF4D0 }, // missing ammo

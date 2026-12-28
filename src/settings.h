@@ -14,6 +14,7 @@ struct Settings {
     bool vehicleNoDamage = false, haltNotoriety = false;
     bool protectAllies = false;
     bool noOverheating = false;
+    bool dualWield = false;
     bool bulletproofGlass = false, noFlipping = false, strongTyres = false;
     bool toGarage = false;
     int  distance = 8;                 // metres

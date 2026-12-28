@@ -71,6 +71,8 @@ void AddCash(int dollars);
 // spawnDistance is for vehicle cheats: metres in front of the player, 0 = garage.
 // Whether the game has a cheat for this weapon. Null: whether it has any at all.
 bool HasWeaponCheat(unsigned char* exeBase, const char* weapon);
+// The same for a vehicle, by its slot in the game's table. -1: whether it has any at all.
+bool HasVehicleCheat(unsigned char* exeBase, int slot);
 // For the menu's font: plain ASCII, or empty if the text has anything else.
 std::string PlainText(const wchar_t* text);
 void SetGameCheat(unsigned char* exeBase, int index, bool on, float spawnDistance = 0.0f);

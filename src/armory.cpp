@@ -5,6 +5,7 @@
 #include <string.h>
 #include "armory.h"
 #include "cheats.h"
+#include "vehicles.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -34,9 +35,29 @@ static const unsigned I_NAME = 0x00, I_SHOWN = 0x08; // char*, wchar_t* in the g
 
 static const int MAX_TYPES = 4096;
 
+// Without a cheat, but they work like any other.
+static const char* const GOOD[] = {
+    "DLC_super_fists", "Explosive-Genki", "Explosive-GrenadeLauncher", "Rifle-Killshot",
+    "Shotgun-Bling", "Shotgun-Chum", "StagShield",
+};
+// Tried in the game: most have no model outside of their mission, the rest do nothing or
+// are second versions of a weapon that is listed already.
+static const char* const BAD[] = {
+    "Avatar_sword", "DLC3_BeeGun", "DLC_fireball", "DLC_GrenadeLauncher", "DLC_LaserPistol", "DLC_LaserSMG",
+    "WP_baseball_bat", "WP_blowup_doll", "WP_cricket_bat", "WP_Shark", "WP_TikiTorch", "WP_Urinal",
+    "Special-CameraProp", "decker_sword_VR", "Killbane_gloves2", "RocketHammer_VR", "satchel_remote",
+};
+
+template <size_t N> static bool In(const char* const (&names)[N], const char* name)
+{
+    for (const char* other : names)
+        if (_stricmp(other, name) == 0) return true;
+    return false;
+}
+
 template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)p + offset); }
 
-struct Entry { ArmoryWeapon weapon; int type; };
+struct Entry { ArmoryWeapon weapon; int type; int slot; };
 static std::mutex         g_lock;    // guards g_entries
 static std::vector<Entry> g_entries;
 
@@ -77,22 +98,22 @@ static void Load(unsigned char* exeBase)
         const auto twin = std::find(items.begin(), items.end(), item);
         const int kind = At<int>(type, T_CLASS), slot = type[T_SLOT];
         const std::string shown = item ? PlainText(At<const wchar_t*>(item, I_SHOWN)) : "";
-        const bool usual = HasWeaponCheat(exeBase, name);
+        const bool usual = HasWeaponCheat(exeBase, name) || In(GOOD, name);
         // The game makes the first weapon of an item, so the others would give the same.
         const char* why = !item ? "no item" : kind == CLASS_CUTSCENE ? "for cutscenes"
             : kind == CLASS_VEHICLE || slot == SLOT_VEHICLE ? "for vehicles"
             : slot == SLOT_UNARMED || slot >= SLOT_COUNT ? "no slot"
-            : !Owned(exeBase, type) ? "DLC not installed"
+            : !Owned(exeBase, type) ? "DLC not installed" : In(BAD, name) ? "does not work well"
             : twin != items.end() ? "same item as another" : nullptr;
-        // Test builds: to see what is worth listing.
-        Log("weapon %d %s \"%s\", item %s, slot %d, class %d, category %d, flags %08X %08X%s%s%s", i, name,
-            shown.c_str(), item ? At<const char*>(item, I_NAME) : "-", slot, kind, At<int>(type, T_CATEGORY),
-            At<unsigned>(type, T_FLAGS), At<unsigned>(type, T_FLAGS_2), usual ? ", has a cheat" : "",
-            why ? ", left out: " : "", why ? why : "");
+        if (!why && !usual) // from another mod
+            Log("weapon %d %s \"%s\", item %s, slot %d, class %d, category %d, flags %08X %08X", i, name,
+                shown.c_str(), At<const char*>(item, I_NAME), slot, kind, At<int>(type, T_CATEGORY),
+                At<unsigned>(type, T_FLAGS), At<unsigned>(type, T_FLAGS_2));
         if (usual && twin != items.end()) list[twin - items.begin()].weapon.usual = true;
         if (why) continue;
         items.push_back(item);
-        list.push_back({ { name, shown.empty() ? name : shown, usual }, i });
+        list.push_back({ { name, shown.empty() ? name : shown, usual }, i, slot });
+        if (strcmp(name, "StagShield") == 0) list.back().weapon.label += " (STAG)";
     }
     if (list.empty()) return;
     const std::vector<Entry> before = list;
@@ -100,8 +121,13 @@ static void Load(unsigned char* exeBase)
         const auto same = [&](const Entry& other) { return other.weapon.label == e.weapon.label; };
         if (std::count_if(before.begin(), before.end(), same) > 1) e.weapon.label += " (" + e.weapon.name + ")";
     }
-    std::stable_partition(list.begin(), list.end(), [](const Entry& e) { return e.weapon.usual; });
-    Log("armory: %d of %d weapons listed, %d without a cheat", (int)list.size(), used,
+    // In the order of the weapon slots. What other mods add comes last.
+    std::stable_sort(list.begin(), list.end(), [](const Entry& a, const Entry& b) {
+        if (a.weapon.usual != b.weapon.usual) return a.weapon.usual;
+        if (a.slot != b.slot) return a.slot < b.slot;
+        return a.weapon.label < b.weapon.label;
+    });
+    Log("armory: %d of %d weapons listed, %d unknown", (int)list.size(), used,
         (int)std::count_if(list.begin(), list.end(), [](const Entry& e) { return !e.weapon.usual; }));
     std::lock_guard<std::mutex> guard(g_lock);
     g_entries.swap(list);
@@ -159,4 +185,61 @@ void RefillAmmo(unsigned char* exeBase)
     for (int slot = 1; slot < SLOT_VEHICLE; ++slot) fill(((SlotFn)(exeBase + IN_SLOT_RVA))(player + P_INVENTORY, slot));
     for (int kind = 0; kind < 4; ++kind) fill(((SlotFn)(exeBase + GRENADES_RVA))(player + P_INVENTORY, kind));
     Log("ammo: %d rounds for %d weapons", rounds, weapons);
+}
+
+// ---- Dual wield ----
+
+static const unsigned DUAL_RVA       = 0x00600260 - BASE; // as the last upgrade, does nothing where not allowed
+static const unsigned EQUIP_SLOT_RVA = 0x005FF6E0 - BASE;
+static const unsigned IN_HAND_RVA    = 0x005FD3A0 - BASE; // weapon in hand, thiscall(inventory, 0)
+static const unsigned CAN_DUAL = 0x40000;                 // flag of a weapon type
+static const unsigned W_HANDLE = 0x08, W_TYPE = 0x19C, W_BITS = 0x1A1, BIT_DUAL = 0x04;
+
+struct Dual { void* weapon; unsigned handle[2]; }; // made so here; upgraded ones are left alone
+static std::vector<Dual> g_dual;
+static bool g_wantDual = false;
+
+void SetDualWield(bool on)
+{
+    g_wantDual = on;
+    Log("dual wield: %s", on ? "on" : "off");
+}
+
+void UpdateDualWield(unsigned char* exeBase, bool coop)
+{
+    const bool want = g_wantDual && !coop;
+    unsigned char* player = GetCurrentPlayer();
+    if (!player || (!want && g_dual.empty())) return;
+    // Taking a weapon out again would disturb getting into a vehicle.
+    unsigned vehicle[2];
+    if (GetCurrentVehicle(vehicle)) return;
+    typedef void* (__thiscall *SlotFn)(void* inventory, int slot);
+    typedef int (__cdecl *DualFn)(void* human, void* weapon);
+    typedef void (__thiscall *EquipFn)(void* inventory, int slot, int now, int, int);
+    void* inventory = player + P_INVENTORY;
+    for (int slot = 1; slot < SLOT_VEHICLE; ++slot) {
+        void* weapon = ((SlotFn)(exeBase + IN_SLOT_RVA))(inventory, slot);
+        void* type = weapon ? At<void*>(weapon, W_TYPE) : nullptr;
+        if (!type || !(At<unsigned>(type, T_FLAGS) & CAN_DUAL)) continue;
+        unsigned char& bits = At<unsigned char>(weapon, W_BITS);
+        const auto ours = std::find_if(g_dual.begin(), g_dual.end(), [&](const Dual& d) {
+            return d.weapon == weapon && memcmp(d.handle, (char*)weapon + W_HANDLE, 8) == 0;
+        });
+        if (want && !(bits & BIT_DUAL)) {
+            Log("dual wield: %s", At<const char*>(type, T_NAME));
+            ((DualFn)(exeBase + DUAL_RVA))(player, weapon);
+            if (ours == g_dual.end() && (bits & BIT_DUAL)) {
+                Dual d = { weapon };
+                memcpy(d.handle, (char*)weapon + W_HANDLE, 8);
+                g_dual.push_back(d);
+            }
+        } else if (!want && ours != g_dual.end() && (bits & BIT_DUAL)) {
+            bits &= (unsigned char)~BIT_DUAL;
+            if (((SlotFn)(exeBase + IN_HAND_RVA))(inventory, 0) == weapon) {
+                ((EquipFn)(exeBase + EQUIP_SLOT_RVA))(inventory, SLOT_UNARMED, 1, 0, 0);
+                ((EquipFn)(exeBase + EQUIP_SLOT_RVA))(inventory, slot, 1, 0, 0);
+            }
+        }
+    }
+    if (!want || g_dual.size() > 64) g_dual.clear(); // those not found are gone
 }

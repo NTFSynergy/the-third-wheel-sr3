@@ -132,7 +132,7 @@ static void Measure(bool alternate)
         shots = 0; shortest = 0xFFFFFFFF;
     } else if (now - last < shortest) shortest = (unsigned)(now - last);
     last = now;
-    if (++shots == 8)
+    if (++shots == 8 && rate != 1.0f)
         Log("fire rate x%.2f, weapon type %p%s: at best %u ms between shots", rate, type,
             alternate ? ", alternate" : "", shortest);
 }

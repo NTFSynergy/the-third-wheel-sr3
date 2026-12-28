@@ -15,6 +15,7 @@
 #include "menu_font.h"
 #include "pad.h"
 #include "settings.h"
+#include "showroom.h"
 #include "teleport.h"
 #include "vehicles.h"
 #include "weapons.h"
@@ -235,7 +236,7 @@ static struct {
     bool halt = false;
     bool super = false;           // not remembered
     float world[(int)WorldSetting::Count] = { 1, 1, 1, 1, 1 }; // not remembered
-    bool cool = false;            // weapons
+    bool cool = false, dual = false; // weapons
     int  rate = 0;                // index in RATE; not remembered
     bool glass = false, noFlip = false, tyres = false;
     int  power = 0, speed = 0;    // index in POWER and TOP; not remembered
@@ -271,6 +272,7 @@ static Settings Current()
     s.haltNotoriety = M.halt;
     s.protectAllies = M.protect;
     s.noOverheating = M.cool;
+    s.dualWield = M.dual;
     s.bulletproofGlass = M.glass;
     s.noFlipping = M.noFlip;
     s.strongTyres = M.tyres;
@@ -299,6 +301,7 @@ void StartMenu()
     for (const auto& c : car)
         if (c.on) { c.mine = true; PostCommand(Command::Vehicle, (int)c.which, 1.0f); }
     M.places = s.places;
+    if (s.dualWield) { M.dual = true; PostCommand(Command::DualWield, 1); }
     if (s.noOverheating) { M.cool = true; PostCommand(Command::Weapon, (int)WeaponSetting::NoOverheating, 1.0f); }
     if (s.haltNotoriety) { M.halt = true; PostCommand(Command::HaltNotorietyOn); }
     M.taken = (int)(s.damageTaken * 2.0f + 0.5f);
@@ -453,6 +456,10 @@ static void DrawWeapons(const std::vector<GameCheat>& cheats)
         M.cool = !M.cool;
         PostCommand(Command::Weapon, (int)WeaponSetting::NoOverheating, M.cool ? 1.0f : 0.0f);
     }
+    if (Toggle("Dual wield", M.dual, "Pistols, SMGs and whatever else the game allows")) {
+        M.dual = !M.dual;
+        PostCommand(Command::DualWield, M.dual);
+    }
     static const char* const RATE_NAMES[] = { "Normal", "x1.5", "x2", "x3", "x5" };
     static const float RATE[] = { 1.0f, 1.5f, 2.0f, 3.0f, 5.0f };
     if (Choice("Fire rate", M.rate, RATE_NAMES, 5, "Guns of vehicles too"))
@@ -462,7 +469,7 @@ static void DrawWeapons(const std::vector<GameCheat>& cheats)
     CheatRows(cheats, WEAPONS);
     const std::vector<ArmoryWeapon> weapons = ReadArmory();
     for (int i = 0; i < (int)weapons.size(); ++i)
-        if (Push(weapons[i].label.c_str(), "Give", weapons[i].usual ? NULL : "Extra: no cheat for it, may be odd"))
+        if (Push(weapons[i].label.c_str(), "Give", weapons[i].usual ? NULL : "Not from the original game"))
             PostCommand(Command::GiveWeapon, i);
     if (weapons.empty()) CheatList(cheats, CheatKind::Weapon, "Give");
 }
@@ -498,6 +505,10 @@ static void DrawVehicles(const std::vector<GameCheat>& cheats)
     if (M.where == 0) Choice("Distance", M.away, AWAY, 5, "Step aside before spawning a second one");
     CheatList(cheats, CheatKind::Vehicle, M.where == 0 ? "Spawn" : "Store",
               M.where == 0 ? (float)METRES[M.away] : 0.0f);
+    const std::vector<ExtraVehicle> extra = ReadShowroom();
+    for (int i = 0; i < (int)extra.size(); ++i)
+        if (Push(extra[i].label.c_str(), M.where == 0 ? "Spawn" : "Store", "Extra: no cheat for it, may be odd"))
+            PostCommand(Command::GiveVehicle, i, M.where == 0 ? (float)METRES[M.away] : 0.0f);
 }
 
 // One of several factors of the game's own value.

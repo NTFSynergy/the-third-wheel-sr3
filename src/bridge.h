@@ -19,6 +19,8 @@ enum class Command {
     RefillHealth,
     RefillAmmo,
     GiveWeapon,     // i = index in ReadArmory()
+    DualWield,      // i = 0 or 1
+    GiveVehicle,    // i = index in ReadShowroom(), f = as for GameCheatOn
     AddCash,        // i = dollars
     StepTimeStage,  // i = 1 or -1
     GameCheatOn, GameCheatOff    // i = index in ReadGameCheats(), f = vehicle

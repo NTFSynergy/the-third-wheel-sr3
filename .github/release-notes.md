@@ -3,7 +3,9 @@ The armory: weapons the game has but no cheat for, and an ammo refill.
 **It still does not mark your save as cheated.** Back up your saves anyway.
 
 ### New
-- **Every weapon** from the game's own tables, also those without a cheat. The extra ones are at the end of the list; some are leftovers and may be odd. They are not added to your crib.
+- **More weapons**: Shark-O-Matic, Bling Shotgun, TOGO-13, M2 Grenade Launcher, Mollusk Launcher, Saints Pow and the STAG riot shield (those from DLC only if you own it). They are not added to your crib.
+- **More vehicles**: those the game has no cheat for, at the end of the list.
+- **Dual wield**: a pistol or SMG in each hand without the last upgrade.
 - **Refill ammo**: fills up everything you carry, grenades included.
 
 - **Protect allies** now covers homies and others who follow you too, not only Heli Assault, Guardian Angel and Trafficking.

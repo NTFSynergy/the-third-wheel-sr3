@@ -405,6 +405,14 @@ bool HasWeaponCheat(unsigned char* exeBase, const char* weapon)
     return false;
 }
 
+bool HasVehicleCheat(unsigned char* exeBase, int slot)
+{
+    for (int i = 0; i < (int)g_list.size(); ++i)
+        if (g_list[i].kind == CheatKind::Vehicle
+            && (slot < 0 || At<unsigned short>(CheatTable(exeBase) + i * CHEAT_STRIDE, E_DATA) == slot)) return true;
+    return false;
+}
+
 static void SetListed(int index, bool on)
 {
     std::lock_guard<std::mutex> guard(g_listLock);
