@@ -14,6 +14,10 @@ static const unsigned NOW_RVA     = 0x04729004 - BASE; // int, milliseconds, for
 
 static const unsigned PLAYING_RVA = 0x004A0660 - BASE; // is a skeleton playing this action
 
+static const unsigned AIMED_RVA   = 0x009BC540 - BASE; // last check before a shot, see AimedDetour
+static const unsigned READY_RVA   = 0x00986F70 - BASE; // human has the weapon out
+static const unsigned RAISED_RVA  = 0x009B9750 - BASE; // and is done raising it
+
 static const unsigned W_TYPE = 0x19C, W_HEAT = 0x2D4;  // weapon; heat from 0 to 1
 static const unsigned W_NEXT = 0x1C4, W_NEXT_ALT = 0x1C8; // int, no shot before this time; -1 = any time
 static const unsigned W_BITS = 0x1A0, USED = 0x03;     // trigger pulled and not let go yet
@@ -23,7 +27,7 @@ static const unsigned W_CLIP = 0x1A4;                  // int
 static const unsigned H_BITS = 0x13C6, CAN_INTERRUPT = 0x01;
 static const unsigned H_MELEE = 0x1358;                // short, melee move, -1 = none
 static const unsigned H_BODY = 0xD24, BODY_SKELETON = 0x10, SKELETON_BLOCKS = 0x19C; // bits
-static const unsigned RELOADING = 0x1D5B, RELOADING_2 = 0x1D56; // actions
+static const unsigned RELOADING = 0x1D5B, SHOT = 0x1D56, FALLING = 0x1D65; // actions; SHOT is the kick of the last one
 // Weapon type, as loaded from weapons.xtbl. Delays in milliseconds.
 static const unsigned T_DELAY = 0x130, T_DELAY_ALT = 0x13E; // unsigned short
 static const unsigned T_DELAY_BURST = 0x778;                // int, between bursts
@@ -33,6 +37,7 @@ template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)
 
 typedef void* (__thiscall *CurrentFn)(void* human);
 typedef char (__cdecl *PlayingFn)(void* skeleton, int action);
+typedef char (__cdecl *HumanFn)(void* human);
 
 static unsigned char* g_base = nullptr;
 static bool  g_noOverheating = false, g_suspended = false;
@@ -77,7 +82,7 @@ static bool IsPlaying(void* human, int action)
 // Not while hitting somebody or reloading, those have to be finished.
 static bool MayInterrupt(void* human)
 {
-    return At<short>(human, H_MELEE) == -1 && !IsPlaying(human, RELOADING) && !IsPlaying(human, RELOADING_2);
+    return At<short>(human, H_MELEE) == -1 && !IsPlaying(human, RELOADING);
 }
 
 // True if something was changed, then AfterShot() has to follow.
@@ -144,7 +149,7 @@ static void Explain()
     if (g_rate <= 1.0f || lines >= 150) return;
     // Normal: trigger still held, or the delay between shots.
     if ((At<unsigned char>(weapon, W_BITS) & USED) || (at >= 0 && at > now && at - now <= At<unsigned short>(g_shot.type, T_DELAY))) return;
-    static const int ACTIONS[] = { 0x1D80, 0x25D, 0x25E, RELOADING, RELOADING_2, 0x1D5C, 0x1D7E, 0x1D8D, 0x1D8E, 0x1DB1 };
+    static const int ACTIONS[] = { 0x1D80, 0x25D, 0x25E, RELOADING, SHOT, 0x1D5C, 0x1D7E, 0x1D8D, 0x1D8E, 0x1DB1 };
     unsigned playing = 0;
     for (int i = 0; i < 10; ++i) if (IsPlaying(human, ACTIONS[i])) playing |= 1u << i;
     const bool early = at >= 0 && at > now;
@@ -177,7 +182,22 @@ static void __cdecl AfterShot()
     g_shot.type = nullptr;
 }
 
+// The game also waits until the barrel points at the target again after the kick, and for
+// animations that hold shots back. With a higher fire rate it does not have to. It still
+// waits for the weapon to be drawn and raised.
+static bool __cdecl StillHeld()
+{
+    void* human = g_shot.human;
+    if (!g_shot.type || g_rate <= 1.0f || !MayInterrupt(human) || IsPlaying(human, FALLING)
+        || !((HumanFn)(g_base + READY_RVA))(human) || !((HumanFn)(g_base + RAISED_RVA))(human)) return true;
+    static bool logged = false;
+    if (!logged) Log("fire rate: not waiting for the barrel to settle");
+    logged = true;
+    return false;
+}
+
 static void* g_originalFire = nullptr;
+static void* g_originalAimed = nullptr;
 static void* g_return = nullptr;
 
 // Non-standard convention: human in EDX, something else in ECX, more on the stack, and
@@ -206,6 +226,23 @@ __declspec(naked) static void FireDetour()
         ret
     plain:
         jmp  dword ptr [g_originalFire]
+    }
+}
+
+// Non-standard convention: human in EAX, two arguments on the stack, the caller cleans up.
+// Returns in AL whether the shot is held back.
+__declspec(naked) static void AimedDetour()
+{
+    __asm {
+        push dword ptr [esp + 8]
+        push dword ptr [esp + 8]
+        call dword ptr [g_originalAimed]
+        add  esp, 8
+        test al, al
+        jz   done
+        call StillHeld
+    done:
+        ret
     }
 }
 
@@ -239,4 +276,8 @@ void StartWeaponHook(unsigned char* exeBase)
     MH_STATUS s = MH_CreateHook(target, (void*)&FireDetour, &g_originalFire);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("fire hook: %s", MH_StatusToString(s));
+    target = exeBase + AIMED_RVA;
+    s = MH_CreateHook(target, (void*)&AimedDetour, &g_originalAimed);
+    if (s == MH_OK) s = MH_EnableHook(target);
+    Log("aim hook: %s", MH_StatusToString(s));
 }

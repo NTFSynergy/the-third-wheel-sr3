@@ -1,5 +1,6 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
+#include <intrin.h>
 #include <atomic>
 #include <math.h>
 #include <string.h>
@@ -23,6 +24,8 @@ static const unsigned SIMULATE_RVA    = 0x00A857D0 - BASE; // one step of one ve
 static const unsigned REPAIR_RVA      = 0x00A9E9F0 - BASE; // as the cheat Fixer Up
 static const unsigned DAMAGE_PART_RVA = 0x00A8EF20 - BASE; // damages one part of a vehicle
 static const unsigned SHATTER_RVA     = 0x00A8BF00 - BASE; // breaks one window at once, bullets go straight here
+// Returns into the code that takes a part off, such as a door. Its window has to go too.
+static const unsigned PART_OFF_RVA = 0x00A87BA4 - BASE, PART_OFF_2_RVA = 0x00A8DE7E - BASE;
 static const unsigned SET_POWER_RVA   = 0x00ABAC20 - BASE; // as Lua vehicle_set_torque_multiplier
 
 // Cheat state: +0 stage (0 idle, 1 requested, 2 loading), +4 vehicle type,
@@ -267,7 +270,8 @@ static ShatterFn g_originalShatter = nullptr;
 
 static void __cdecl ShatterDetour(void* part, void* car, void* position, void* direction, int quiet)
 {
-    if (KeepsGlass(car)) {
+    const unsigned from = (unsigned)((unsigned char*)_ReturnAddress() - g_base);
+    if (KeepsGlass(car) && from != PART_OFF_RVA && from != PART_OFF_2_RVA) {
         static bool logged = false;
         if (!logged) Log("vehicle: window not broken");
         logged = true;

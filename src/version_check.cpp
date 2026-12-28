@@ -62,6 +62,11 @@ static const Probe PROBES[] = {
     { 0x00A9A8D9, CALL,     0x00A8EF20 }, // damage a part of a vehicle
     { 0x008AB5B9, CALL,     0x00A8BF00 }, // break a window
     { 0x009B925C, CALL,     0x004A0660 }, // playing an action, asked before a shot
+    { 0x009BC62D, CALL,     0x009BC540 }, // last check before a shot
+    { 0x009BC55B, CALL,     0x00986F70 }, // weapon out
+    { 0x009BC57A, CALL,     0x009B9750 }, // weapon raised
+    { 0x00A87B9F, CALL,     0x00A8BF00 }, // break the window of a part that comes off
+    { 0x00A8DE79, CALL,     0x00A8BF00 }, // and of the parts on it
     { 0x006F9DB4, CALL,     0x00A9E9F0 }, // repair vehicle
     { 0x00A637F7, CALL,     0x00A86930 }, // hide vehicle
     { 0x006F977E, CALL,     0x00852800 }, // mark object
