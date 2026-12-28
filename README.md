@@ -18,8 +18,10 @@ The Steam version, with `SaintsRowTheThird_DX11.exe` (tested with the file whose
 checks that the game's code is what it expects. If it is not, the mod does nothing and
 writes the reason to `TheThirdWheel.log`.
 
-Other releases, such as GOG, have not been tried. *The Third Remastered* and the
-DirectX 9 exe do not work.
+The GOG version has the same build of the game without the copy protection, so it should work
+too, but nobody has tried it yet. If you have it, please
+[tell me how it went](#reporting-a-problem). *The Third Remastered* and the DirectX 9 exe do
+not work.
 
 ## Together with other mods
 
@@ -27,8 +29,8 @@ From 0.12.0 on it works with MadeOfPuddin's
 [Limit Adjuster](https://github.com/MadeOfPuddin/SRTT-LimitAdjuster),
 [Packfile Loader](https://github.com/MadeOfPuddin/SRTT-PackfileLoader) and
 [User Track Player](https://github.com/MadeOfPuddin/SRTT-UserTrackPlayer) (tested with 1.0.2,
-1.0.2 and 1.1.0). You do not need them. Cheats, weapons and vehicles that mods add to the game's cheat table show up in the
-menu too.
+1.0.2 and 1.1.0). You do not need them. Cheats, weapons and vehicles that mods add to the game's cheat table should show up
+in the menu too; that has not been tried with such a mod yet.
 
 ## Install
 
