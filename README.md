@@ -50,12 +50,16 @@ The mouse works for everything except search.
 | Player | God mode, never die, super powered mode, sprint, pratfalls, health, damage, size, cash, respect |
 | Weapons | Ammo, reload, one-hit kills, bloody mess, super explosions, every weapon in the game's cheat list |
 | Vehicles | No damage, smash, repair, infinite mass, bulletproof glass, strong tyres, no flipping, engine power, top speed, every vehicle in the cheat list, in front of you or in the garage |
-| World | Weather, time of day, pedestrian types, how full the streets are, patrols, slow motion, protected allies, frozen timers, hidden HUD, low gravity, raining peds and the rest of the game's cheat list |
+| World | Weather, time of day, pedestrian types, how full the streets are, patrols, slow and fast motion, protected allies, frozen timers, hidden HUD, low gravity, raining peds and the rest of the game's cheat list |
 | Teleport | Save places and go back to them, or go to the waypoint on the map, with your vehicle |
 | Notoriety | Stop it rising, or set the level per gang and for the police |
 
 The mod is for single player. In co-op it switches its cheats off and the menu says
 so. That part has not been tested with a second player yet.
+
+**Protect allies** keeps those alive you have to look after in Heli Assault, Guardian
+Angel and Trafficking. **Freeze timers** stops countdowns where running out of time means
+failing. In a mission, teleporting can confuse the script, so better do it outside of one.
 
 ## Settings
 

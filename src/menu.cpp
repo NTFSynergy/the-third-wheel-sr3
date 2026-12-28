@@ -511,17 +511,18 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
     static const char* const PEDS[] = { "Normal", "Zombies", "Mascots", "Pimps and hos" };
     static int peds = 0;
     if (Choice("Pedestrians", peds, PEDS, 4, "Only for new ones")) PostCommand(Command::PedType, peds);
-    static const char* const CROWD_NAMES[] = { "Normal", "Double", "None", "Half" };
-    static const float CROWD[] = { 1.0f, 2.0f, 0.0f, 0.5f };
-    Factor("Crowds", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, 4, "How many pedestrians");
-    Factor("Traffic", WorldSetting::Traffic, CROWD, CROWD_NAMES, 4, "How many cars");
+    static const char* const CROWD_NAMES[] = { "Normal", "None", "Half" };
+    static const float CROWD[] = { 1.0f, 0.0f, 0.5f };
+    Factor("Crowds", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, 3, "How many pedestrians. Takes a while");
+    Factor("Traffic", WorldSetting::Traffic, CROWD, CROWD_NAMES, 3, "How many cars. Takes a while");
     static const char* const PATROL_NAMES[] = { "Normal", "None" };
     static const float PATROL[] = { 1.0f, 0.0f };
     Factor("Police patrols", WorldSetting::Police, PATROL, PATROL_NAMES, 2, "Not those that come for you");
     Factor("Gang patrols", WorldSetting::Gangs, PATROL, PATROL_NAMES, 2, "Not those that come for you");
-    static const char* const SPEED_NAMES[] = { "Normal", "25%", "50%", "75%" };
-    static const float SPEED[] = { 1.0f, 0.25f, 0.5f, 0.75f };
-    Factor("Game speed", WorldSetting::GameSpeed, SPEED, SPEED_NAMES, 4, "Slow motion");
+    // Right goes faster from normal, left slower.
+    static const char* const SPEED_NAMES[] = { "Normal", "125%", "150%", "200%", "25%", "50%", "75%" };
+    static const float SPEED[] = { 1.0f, 1.25f, 1.5f, 2.0f, 0.25f, 0.5f, 0.75f };
+    Factor("Game speed", WorldSetting::GameSpeed, SPEED, SPEED_NAMES, 7, "Slow or fast motion");
     if (Toggle("Protect allies", M.protect, "Heli Assault, Guardian Angel, Trafficking")) {
         M.protect = !M.protect;
         PostCommand(M.protect ? Command::ProtectAlliesOn : Command::ProtectAlliesOff);

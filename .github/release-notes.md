@@ -1,16 +1,29 @@
-First public release of The Third Wheel, an unofficial in-game cheat menu for the original 2011 *Saints Row: The Third* (Steam, DirectX 11).
+Teleporting, tuned vehicles, frozen timers and slow motion.
 
-**It does not mark your save as cheated.** Back up your saves anyway.
+**It still does not mark your save as cheated.** Back up your saves anyway.
 
-### Install
-1. Put the 32-bit `dinput8.dll` of the [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/) next to the game exe.
-2. Copy the `scripts` folder from `TheThirdWheel.zip` next to the game exe.
-3. Start the game in DirectX 11 mode and press Insert, or L3 + R3 on a controller.
+### New
+- **Teleport**: save places and go back to them, or go to the waypoint you set on the map. Your vehicle comes along.
+- **Vehicles**: top speed up to x3, engine power up to x5, bulletproof glass, strong tyres, no flipping.
+- **Freeze timers**: stops countdowns where running out of time means failing, in activities and missions.
+- **Protect allies**: keeps those alive you have to look after in Heli Assault, Guardian Angel and Trafficking.
+- **Game speed**: from 25% to 200%.
+- **World**: fewer or no pedestrians and cars, no police or gang patrols.
+- **Player**: super powered, a mode the game has for missions.
+
+### Changed
+- The "More cheats" page is gone. Duplicates were removed and the rest moved to the page where it belongs. If you had one of the duplicates switched on there, for example Never Die, switch it on again on its page.
 
 ### Good to know
-- The menu's crest and background come from your own game files. None are included.
+- Tested in the game: teleporting, top speed, engine power, slow motion, and frozen timers in Insurance Fraud, Snatch, Mayhem, Tank Mayhem, Genki and Trail Blazing. The rest is new and less tested; please report what does not work.
+- Better not teleport during a mission, its script may not expect it.
 - For single player. Cheats switch off in co-op; that part has not been tested with a second player.
-- Other releases, such as GOG, have not been tried. If the game's code is different, the mod does nothing and writes the reason to `scripts\TheThirdWheel.log`.
-- Most of the code was written by Claude, Anthropic's AI, directed and tested in the game by NTFSynergy.
+
+### Install or update
+1. Put the 32-bit `dinput8.dll` of the [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/) next to the game exe.
+2. Copy the `scripts` folder from `TheThirdWheel.zip` next to the game exe. Replace the old files; your settings stay.
+3. Start the game in DirectX 11 mode and press Insert, or L3 + R3 on a controller.
+
+Works with the Steam version. If the game's code is different, the mod does nothing and writes the reason to `scripts\TheThirdWheel.log`.
 
 Controls, features and credits are in the [README](https://github.com/NTFSynergy/the-third-wheel-sr3#readme).
