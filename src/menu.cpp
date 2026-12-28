@@ -8,6 +8,7 @@
 #include <vector>
 #include "imgui.h"
 #include "imgui_internal.h" // ShadeVertsLinearColorGradientKeepAlpha
+#include "armory.h"
 #include "bridge.h"
 #include "cheats.h"
 #include "menu.h"
@@ -390,7 +391,7 @@ static const struct { const char* name; const char* label; Section section; cons
     { "Low Gravity",        "Low gravity",        WORLD,    NULL },
     { "Elevator to Heaven", "Elevator to heaven", WORLD,    NULL },
     { "Raining Peds",       "Raining peds",       WORLD,    NULL },
-    { "Ped War",            "Ped war",            WORLD,    NULL },
+    { "Ped War",            "Ped war",            WORLD,    "Everybody attacks you on sight" },
     { "Drunk",              "Drunk peds",         WORLD,    NULL },
     { "Evil Cars",          "Evil cars",          WORLD,    NULL },
 };
@@ -446,6 +447,7 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
 static void DrawWeapons(const std::vector<GameCheat>& cheats)
 {
     FlagToggle("Infinite ammo", FLAG_AMMO, "Grenades too");
+    if (Push("Refill ammo", "Refill", "Everything you carry")) PostCommand(Command::RefillAmmo);
     FlagToggle("No reload", FLAG_UNLIMITED_CLIP);
     if (Toggle("No overheating", M.cool, "Guns of vehicles too")) {
         M.cool = !M.cool;
@@ -458,7 +460,11 @@ static void DrawWeapons(const std::vector<GameCheat>& cheats)
     FlagToggle("One-hit kills", FLAG_GOLDEN_GUN);
     FlagToggle("Bloody mess", FLAG_BLOODY_MESS);
     CheatRows(cheats, WEAPONS);
-    CheatList(cheats, CheatKind::Weapon, "Give");
+    const std::vector<ArmoryWeapon> weapons = ReadArmory();
+    for (int i = 0; i < (int)weapons.size(); ++i)
+        if (Push(weapons[i].label.c_str(), "Give", weapons[i].usual ? NULL : "Extra: no cheat for it, may be odd"))
+            PostCommand(Command::GiveWeapon, i);
+    if (weapons.empty()) CheatList(cheats, CheatKind::Weapon, "Give");
 }
 
 static void CarToggle(const char* name, bool& on, VehicleSetting which, const char* help)

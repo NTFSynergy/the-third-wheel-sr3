@@ -3,6 +3,7 @@
 #include <cstring>
 #include <mutex>
 #include <vector>
+#include "armory.h"
 #include "bridge.h"
 #include "cheats.h"
 #include "crime_hook.h"
@@ -75,6 +76,8 @@ static void Execute(const Request& r, unsigned char* base)
     case Command::DamageTaken:  SetDamageTaken(r.f); break;
     case Command::DamageDealt:  SetDamageDealt(r.f); break;
     case Command::RefillHealth: RefillHealth(); break;
+    case Command::RefillAmmo:   RefillAmmo(base); break;
+    case Command::GiveWeapon:   GiveWeapon(base, r.i); break;
     case Command::AddCash:      AddCash(r.i); break;
     case Command::StepTimeStage: StepTimeStage(base, r.i); break;
     case Command::GameCheatOn:  SetGameCheat(base, r.i, true, r.f); break;
@@ -125,6 +128,7 @@ void RunTickBridge(unsigned char* exeBase)
     UpdateVehicleCheat(); // before new requests
     for (const Request& r : pending) Execute(r, exeBase);
     ApplyCheats(exeBase);
+    UpdateArmory(exeBase);
     UpdateWorld(exeBase);
     UpdateVehicle(coop);
     UpdateWeapon(coop);

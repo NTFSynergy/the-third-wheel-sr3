@@ -293,6 +293,8 @@ static bool IsRemembered(unsigned char* exeBase, int index)
     case 0x006F72F0: // low gravity
     case 0x006F6B50: // raining peds
     case 0x006F8320: case 0x006F8400: // giant and tiny player
+    case 0x006F7820: // ped war: everybody attacks the player on sight
+    case 0x006FA560: // evil cars
         return false;
     }
     return At<unsigned>(e, E_OFF) != 0 && g_list[index].kind != CheatKind::Duplicate;
@@ -335,19 +337,24 @@ static CheatKind KindOf(unsigned char* exeBase, unsigned on)
 
 // The name the game shows, for example in its cheat menu. Empty if there is none
 // or if the menu's font (plain ASCII) cannot show it.
-static std::string DisplayName(unsigned char* exeBase, unsigned char* entry)
+std::string PlainText(const wchar_t* text)
 {
-    char tag[0x21] = {};
-    memcpy(tag, entry + E_DISPLAY, 0x20);
-    if (!tag[0]) return "";
-    typedef const wchar_t* (__cdecl *LocalizeFn)(const char* tag, int);
-    const wchar_t* text = ((LocalizeFn)(exeBase + LOCALIZE_RVA))(tag, 0);
     std::string name;
     for (; text && *text; ++text) {
         const wchar_t c = *text == 0x2019 ? L'\'' : *text == 0x2013 ? L'-' : *text == 0xA0 ? L' ' : *text;
         if (c < 32 || c > 126 || name.size() == 64) return "";
         name += (char)c;
     }
+    return name;
+}
+
+static std::string DisplayName(unsigned char* exeBase, unsigned char* entry)
+{
+    char tag[0x21] = {};
+    memcpy(tag, entry + E_DISPLAY, 0x20);
+    if (!tag[0]) return "";
+    typedef const wchar_t* (__cdecl *LocalizeFn)(const char* tag, int);
+    std::string name = PlainText(((LocalizeFn)(exeBase + LOCALIZE_RVA))(tag, 0));
     // "!!" marks names the developers never finished. The menu's button says "give".
     if (name.compare(0, 2, "!!") == 0) name.erase(0, 2);
     if (_strnicmp(name.c_str(), "give ", 5) == 0) name.erase(0, 5);
@@ -385,6 +392,17 @@ static void LoadCheatList(unsigned char* exeBase)
     Log("%d game cheats loaded: %d weapons, %d vehicles", count, weapons, vehicles);
     std::lock_guard<std::mutex> guard(g_listLock);
     g_list.swap(list);
+}
+
+bool HasWeaponCheat(unsigned char* exeBase, const char* weapon)
+{
+    for (int i = 0; i < (int)g_list.size(); ++i) {
+        if (g_list[i].kind != CheatKind::Weapon) continue;
+        if (!weapon) return true;
+        const char* given = At<const char*>(CheatTable(exeBase) + i * CHEAT_STRIDE, E_DATA);
+        if (given && _stricmp(given, weapon) == 0) return true;
+    }
+    return false;
 }
 
 static void SetListed(int index, bool on)
@@ -436,11 +454,13 @@ static void RestoreCheats(unsigned char* exeBase)
     if (GetTickCount64() < g_restoreAt) return;
     g_restore = false;
     for (const std::string& name : ReadWantedCheats())
-        for (int i = 0; i < (int)g_list.size(); ++i)
-            if (g_list[i].name == name && !g_list[i].on && IsRemembered(exeBase, i)) {
-                SetGameCheat(exeBase, i, true);
-                break;
-            }
+        for (int i = 0; i < (int)g_list.size(); ++i) {
+            if (g_list[i].name != name) continue;
+            // Older versions remembered more. Taken out of the settings too.
+            if (!IsRemembered(exeBase, i)) Remember(name, false);
+            else if (!g_list[i].on) SetGameCheat(exeBase, i, true);
+            break;
+        }
 }
 
 static void (__cdecl *g_originalReset)() = nullptr;

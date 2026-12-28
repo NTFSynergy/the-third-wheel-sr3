@@ -69,6 +69,10 @@ void RefillHealth();
 void AddCash(int dollars);
 // Weather cheats are exclusive: switching one on switches the others off.
 // spawnDistance is for vehicle cheats: metres in front of the player, 0 = garage.
+// Whether the game has a cheat for this weapon. Null: whether it has any at all.
+bool HasWeaponCheat(unsigned char* exeBase, const char* weapon);
+// For the menu's font: plain ASCII, or empty if the text has anything else.
+std::string PlainText(const wchar_t* text);
 void SetGameCheat(unsigned char* exeBase, int index, bool on, float spawnDistance = 0.0f);
 unsigned char* GetCurrentPlayer(); // looked up this tick, may be null
 

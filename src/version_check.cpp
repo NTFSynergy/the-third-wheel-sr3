@@ -67,6 +67,14 @@ static const Probe PROBES[] = {
     { 0x009BC57A, CALL,     0x009B9750 }, // weapon raised
     { 0x00A87B9F, CALL,     0x00A8BF00 }, // break the window of a part that comes off
     { 0x00A8DE79, CALL,     0x00A8BF00 }, // and of the parts on it
+    { 0x006F69C8, CALL,     0x00B800B0 }, // weapon cheat: weapon from name
+    { 0x006F6A1E, CALL,     0x005FE0D0 }, // weapon in a slot
+    { 0x006F6A3B, CALL,     0x009BF4D0 }, // missing ammo
+    { 0x006F6A46, CALL,     0x009BF1E0 }, // add ammo
+    { 0x00625073, CALL,     0x005FD4F0 }, // grenades in a slot
+    { 0x005ED314, STORE_AL, 0x012F0B44 }, // new weapons go to the crib
+    { 0x00B823F0, LOAD_EAX, 0x05CE227C }, // weapon types
+    { 0x00B823B4, LOAD_EAX, 0x05CE2280 }, // number of them
     { 0x006F9DB4, CALL,     0x00A9E9F0 }, // repair vehicle
     { 0x00A637F7, CALL,     0x00A86930 }, // hide vehicle
     { 0x006F977E, CALL,     0x00852800 }, // mark object

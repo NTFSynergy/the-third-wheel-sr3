@@ -17,6 +17,8 @@ enum class Command {
     PedType,        // i = 0-3
     DamageTaken, DamageDealt,    // f = multiplier
     RefillHealth,
+    RefillAmmo,
+    GiveWeapon,     // i = index in ReadArmory()
     AddCash,        // i = dollars
     StepTimeStage,  // i = 1 or -1
     GameCheatOn, GameCheatOff    // i = index in ReadGameCheats(), f = vehicle
