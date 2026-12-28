@@ -3,6 +3,7 @@
 #include <atomic>
 #include <vector>
 #include "MinHook.h"
+#include "cheats.h"
 #include "protect.h"
 
 void Log(const char* fmt, ...); // main.cpp
@@ -20,6 +21,10 @@ static const unsigned OBJECT_FROM_HANDLE_RVA = 0x0047EE60 - BASE; // this = obje
 static const unsigned BEING_DELETED_RVA      = 0x00852A40 - BASE;
 static const unsigned OBJECT_TABLE_RVA       = 0x0584A928 - BASE;
 static const unsigned OBJECT_FILTER_RVA      = 0x06634924 - BASE;
+
+// Those who follow the player: homies, and whoever else the game lets join.
+static const unsigned PARTY_OF_RVA    = 0x00507100 - BASE; // null without one
+static const unsigned NEXT_MEMBER_RVA = 0x00507040 - BASE; // this = party; not the player
 
 // Offsets in the objects of the activities
 static const unsigned HELI_CAR = 0x48, HELI_HOMIES = 0x1C0, HELI_HOMIES_COUNT = 0x300;
@@ -152,8 +157,23 @@ static unsigned __fastcall TrafficDetour(void* self)
     return g_originalTraffic(self);
 }
 
+static void ProtectFollowers()
+{
+    typedef void* (__cdecl *PartyFn)(void* human);
+    typedef void* (__thiscall *NextFn)(void* party, int* at);
+    unsigned char* player = GetCurrentPlayer();
+    void* party = player ? ((PartyFn)(g_base + PARTY_OF_RVA))(player) : nullptr;
+    if (!party) return;
+    int at = -1, count = 0;
+    while (void* follower = ((NextFn)(g_base + NEXT_MEMBER_RVA))(party, &at)) {
+        if (follower != player) Protect(follower, false, "follower");
+        if (++count >= 40) break;
+    }
+}
+
 void UpdateProtection()
 {
+    if (Active()) ProtectFollowers();
     // Not asked for any more: the activity is over, or the deal is done.
     static const DWORD GRACE = 500;
     const DWORD now = GetTickCount();

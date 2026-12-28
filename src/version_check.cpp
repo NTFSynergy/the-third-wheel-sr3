@@ -67,6 +67,8 @@ static const Probe PROBES[] = {
     { 0x009BC57A, CALL,     0x009B9750 }, // weapon raised
     { 0x00A87B9F, CALL,     0x00A8BF00 }, // break the window of a part that comes off
     { 0x00A8DE79, CALL,     0x00A8BF00 }, // and of the parts on it
+    { 0x0097D88A, CALL,     0x00507100 }, // party of a human
+    { 0x0097D8D9, CALL,     0x00507040 }, // next follower
     { 0x006F69C8, CALL,     0x00B800B0 }, // weapon cheat: weapon from name
     { 0x006F6A1E, CALL,     0x005FE0D0 }, // weapon in a slot
     { 0x006F6A3B, CALL,     0x009BF4D0 }, // missing ammo

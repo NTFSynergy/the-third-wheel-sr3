@@ -6,6 +6,11 @@ The armory: weapons the game has but no cheat for, and an ammo refill.
 - **Every weapon** from the game's own tables, also those without a cheat. The extra ones are at the end of the list; some are leftovers and may be odd. They are not added to your crib.
 - **Refill ammo**: fills up everything you carry, grenades included.
 
+- **Protect allies** now covers homies and others who follow you too, not only Heli Assault, Guardian Angel and Trafficking.
+
+### Changed
+- Clearer names in the menu: No flat tyres (was Strong tyres), Resist flipping (No flipping), Smash other cars (Smash), Pedestrian type (Pedestrians), Crowd size (Crowds), No new notoriety (Halt gain), Weapon set (All weapons).
+
 ### Fixed
 - With No damage on, an escort failed right at the start because the game saw the vehicle as destroyed. Repairing a vehicle with No damage on had the same problem.
 - Frozen timers in Snatch, Mayhem and Trail Blazing could start running again.

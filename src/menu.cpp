@@ -383,10 +383,10 @@ static void CheatList(const std::vector<GameCheat>& cheats, CheatKind kind, cons
 // The rest of the game's own cheats, each in the section it belongs to.
 static const struct { const char* name; const char* label; Section section; const char* help; } PLACES[] = {
     { "R-E-S-P-E-C-T",      "Respect",            PLAYER,   "+100,000" },
-    { "All Weapons",        "All weapons",        WEAPONS,  NULL },
+    { "All Weapons",        "Weapon set",         WEAPONS,  "The game's All Weapons cheat, not every one below" },
     { "Michael Bay Mode",   "Michael Bay mode",   WEAPONS,  "Super explosions" },
     { "Fixer Up",           "Repair",             VEHICLES, "Your current vehicle" },
-    { "InfiniteMass",       "Infinite mass",      VEHICLES, NULL },
+    { "InfiniteMass",       "Infinite mass",      VEHICLES, "Pushes everything out of the way" },
     { "No Hud",             "Hide HUD",           WORLD,    NULL },
     { "Low Gravity",        "Low gravity",        WORLD,    NULL },
     { "Elevator to Heaven", "Elevator to heaven", WORLD,    NULL },
@@ -420,7 +420,7 @@ static void CheatRows(const std::vector<GameCheat>& cheats, Section section)
 
 static void DrawPlayer(const std::vector<GameCheat>& cheats)
 {
-    BitToggle("God mode", PLAYER_INVULNERABLE, "No damage at all");
+    BitToggle("God mode", PLAYER_INVULNERABLE, "Only you. Vehicles have their own No damage");
     BitToggle("Never die", PLAYER_NEVER_DIE, "You take damage but survive it");
     FlagToggle("Infinite sprint", FLAG_SPRINT);
     if (Toggle("Super powered", M.super, "Runs faster, cars do not knock you over")) {
@@ -478,17 +478,17 @@ static void DrawVehicles(const std::vector<GameCheat>& cheats)
 {
     static const char* const HELP = "Your current vehicle and every one you get into";
     FlagToggle("No damage", FLAG_VEHICLE_NO_DMG, HELP);
-    FlagToggle("Smash", FLAG_VEHICLE_SMASH, HELP);
+    FlagToggle("Smash other cars", FLAG_VEHICLE_SMASH, HELP);
     CarToggle("Bulletproof glass", M.glass, VehicleSetting::BulletproofGlass, HELP);
-    CarToggle("Strong tyres", M.tyres, VehicleSetting::StrongTyres, "Never flat. A flat one gets the vehicle repaired");
-    CarToggle("No flipping", M.noFlip, VehicleSetting::NoFlipping, HELP);
+    CarToggle("No flat tyres", M.tyres, VehicleSetting::StrongTyres, "One that is flat already gets the vehicle repaired");
+    CarToggle("Resist flipping", M.noFlip, VehicleSetting::NoFlipping, HELP);
     static const char* const POWER_NAMES[] = { "Normal", "x1.5", "x2", "x3", "x5" };
     static const float POWER[] = { 1.0f, 1.5f, 2.0f, 3.0f, 5.0f };
     if (Choice("Engine power", M.power, POWER_NAMES, 5, HELP))
         PostCommand(Command::Vehicle, (int)VehicleSetting::EnginePower, POWER[M.power]);
     static const char* const TOP_NAMES[] = { "Normal", "x1.25", "x1.5", "x2", "x3" };
     static const float TOP[] = { 1.0f, 1.25f, 1.5f, 2.0f, 3.0f };
-    if (Choice("Top speed", M.speed, TOP_NAMES, 5, "Try it with more engine power"))
+    if (Choice("Top speed", M.speed, TOP_NAMES, 5, "Raises the limit. Engine power gets you there"))
         PostCommand(Command::Vehicle, (int)VehicleSetting::TopSpeed, TOP[M.speed]);
     CheatRows(cheats, VEHICLES);
     static const char* const WHERE[] = { "In front", "Garage" };
@@ -529,10 +529,10 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
 
     static const char* const PEDS[] = { "Normal", "Zombies", "Mascots", "Pimps and hos" };
     static int peds = 0;
-    if (Choice("Pedestrians", peds, PEDS, 4, "Only for new ones")) PostCommand(Command::PedType, peds);
+    if (Choice("Pedestrian type", peds, PEDS, 4, "Only for new ones")) PostCommand(Command::PedType, peds);
     static const char* const CROWD_NAMES[] = { "Normal", "x1.5", "x2", "x3", "None", "Half" };
     static const float CROWD[] = { 1.0f, 1.5f, 2.0f, 3.0f, 0.0f, 0.5f };
-    Factor("Crowds", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, 6, "The game stops at 150 people in all");
+    Factor("Crowd size", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, 6, "The game stops at 150 people in all");
     Factor("Traffic", WorldSetting::Traffic, CROWD, CROWD_NAMES, 6, "How many cars. Takes a while");
     static const char* const PATROL_NAMES[] = { "Normal", "None" };
     static const float PATROL[] = { 1.0f, 0.0f };
@@ -542,7 +542,7 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
     static const char* const SPEED_NAMES[] = { "Normal", "125%", "150%", "200%", "25%", "50%", "75%" };
     static const float SPEED[] = { 1.0f, 1.25f, 1.5f, 2.0f, 0.25f, 0.5f, 0.75f };
     Factor("Game speed", WorldSetting::GameSpeed, SPEED, SPEED_NAMES, 7, "Slow or fast motion");
-    if (Toggle("Protect allies", M.protect, "Heli Assault, Guardian Angel, Trafficking")) {
+    if (Toggle("Protect allies", M.protect, "Who follows you, Heli Assault, Guardian Angel, Trafficking")) {
         M.protect = !M.protect;
         PostCommand(M.protect ? Command::ProtectAlliesOn : Command::ProtectAlliesOff);
     }
@@ -602,7 +602,7 @@ static void DrawTeleport()
 static void DrawNotoriety()
 {
     bool& halt = M.halt;
-    if (Toggle("Halt gain", halt, "Notoriety can fall but not rise")) {
+    if (Toggle("No new notoriety", halt, "It can still fall")) {
         halt = !halt;
         PostCommand(halt ? Command::HaltNotorietyOn : Command::HaltNotorietyOff);
     }
