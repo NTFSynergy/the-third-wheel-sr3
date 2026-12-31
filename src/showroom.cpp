@@ -51,11 +51,24 @@ static int Variants(const unsigned char* type)
     return count;
 }
 
-// Tried in the game: a cutscene model without an interior, and two with a broken camera.
+// Tried in the game: a cutscene model without an interior, two with a broken camera, a mission
+// model that does not fly, and a cutscene one whose main weapon does not work.
 static bool LeftOut(const std::string& name)
 {
-    for (const char* bad : { "sp_ufo02_cs", "truck_2dr_pickup03_dlc", "heli_4dr_police_DLC" })
+    for (const char* bad : { "sp_ufo02_cs", "truck_2dr_pickup03_dlc", "heli_4dr_police_DLC", "heli_fighter_03_mad", "sp_vtol01_cs" })
         if (name == bad) return true;
+    return false;
+}
+
+// The internal name goes behind the shown one only where it takes that to tell vehicles apart:
+// not for the plain version of several (suv_4dr_07 next to suv_4dr_07_yrn).
+static bool NeedsName(const std::vector<ListedVehicle>& list, const std::vector<GameCheat>& cheats, const ExtraVehicle& v)
+{
+    for (const GameCheat& c : cheats)
+        if (c.kind == CheatKind::Vehicle && _stricmp(c.label.c_str(), v.label.c_str()) == 0) return true;
+    for (const ListedVehicle& e : list)
+        if (e.vehicle.name != v.name && _stricmp(e.vehicle.label.c_str(), v.label.c_str()) == 0
+            && e.vehicle.name.compare(0, v.name.size(), v.name) != 0) return true;
     return false;
 }
 
@@ -89,9 +102,14 @@ void UpdateShowroom(unsigned char* exeBase)
     // The cannon from the Genki activity cannot be driven, so it comes last.
     std::stable_partition(list.begin(), list.end(),
         [](const ListedVehicle& e) { return e.vehicle.name != "sp_genki_cannon"; });
-    // Several share a name, so the internal one is always there.
-    for (ListedVehicle& e : list)
-        if (e.vehicle.label != e.vehicle.name) e.vehicle.label += " (" + e.vehicle.name + ")";
+    std::vector<std::string> labels;
+    const std::vector<GameCheat> cheats = ReadGameCheats();
+    for (const ListedVehicle& e : list) {
+        const bool both = e.vehicle.label != e.vehicle.name && NeedsName(list, cheats, e.vehicle);
+        labels.push_back(both ? e.vehicle.label + " (" + e.vehicle.name + ")" : e.vehicle.label);
+        if (both) Log("vehicle %s: shares its name with another", e.vehicle.name.c_str());
+    }
+    for (size_t i = 0; i < list.size(); ++i) list[i].vehicle.label = labels[i];
     Log("showroom: %d of %d vehicles listed as having no cheat", (int)list.size(), used);
     std::lock_guard<std::mutex> guard(g_lock);
     g_entries.swap(list);
