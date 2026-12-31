@@ -51,11 +51,12 @@ static int Variants(const unsigned char* type)
     return count;
 }
 
-// Tried in the game: a cutscene model without an interior, two with a broken camera, a mission
-// model that does not fly, and a cutscene one whose main weapon does not work.
+// Tried in the game: a cutscene model without an interior, two with a broken camera, a cutscene
+// one whose main weapon does not work, and three aircraft that do not fly, or not forward.
 static bool LeftOut(const std::string& name)
 {
-    for (const char* bad : { "sp_ufo02_cs", "truck_2dr_pickup03_dlc", "heli_4dr_police_DLC", "heli_fighter_03_mad", "sp_vtol01_cs" })
+    for (const char* bad : { "sp_ufo02_cs", "truck_2dr_pickup03_dlc", "heli_4dr_police_DLC", "sp_vtol01_cs",
+                             "heli_fighter_03_mad", "heli_fighter_03_MS05", "plane_jet01_car_rig" })
         if (name == bad) return true;
     return false;
 }
@@ -69,6 +70,14 @@ static bool NeedsName(const std::vector<ListedVehicle>& list, const std::vector<
     for (const ListedVehicle& e : list)
         if (e.vehicle.name != v.name && _stricmp(e.vehicle.label.c_str(), v.label.c_str()) == 0
             && e.vehicle.name.compare(0, v.name.size(), v.name) != 0) return true;
+    return false;
+}
+
+// They work, but not everything on them: the weapons, or the cannon cannot be driven.
+static bool AtTheEnd(const std::string& name)
+{
+    for (const char* odd : { "truck_2dr_classic01", "car_4dr_genki", "sp_genki_cannon" })
+        if (name == odd) return true;
     return false;
 }
 
@@ -99,9 +108,8 @@ void UpdateShowroom(unsigned char* exeBase)
             !owned ? ", left out: DLC not installed" : variants < 1 || bad ? ", left out" : "");
         if (owned && variants > 0 && !bad && !name.empty()) list.push_back({ { name, shown.empty() ? name : shown }, slot });
     }
-    // The cannon from the Genki activity cannot be driven, so it comes last.
     std::stable_partition(list.begin(), list.end(),
-        [](const ListedVehicle& e) { return e.vehicle.name != "sp_genki_cannon"; });
+        [](const ListedVehicle& e) { return !AtTheEnd(e.vehicle.name); });
     std::vector<std::string> labels;
     const std::vector<GameCheat> cheats = ReadGameCheats();
     for (const ListedVehicle& e : list) {

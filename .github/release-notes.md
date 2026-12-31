@@ -4,7 +4,7 @@ The armory: weapons the game has but no cheat for, and an ammo refill.
 
 ### New
 - **More weapons**: Shark-O-Matic, Bling Shotgun, TOGO-13, M2 Grenade Launcher, Mollusk Launcher, Saints Pow and the STAG riot shield (those from DLC only if you own it). They are not added to your crib.
-- **More vehicles**: those the game has no cheat for, at the end of the list. A few are odd: "Car 57" is a plane that does not fly, one helicopter does not fly forward, the weapons of the Genkimobile do not work.
+- **More vehicles**: those the game has no cheat for, at the end of the list. The last three are odd: the weapons of the Genkimobile and of one Genki Manapult do not work, and the other Genki Manapult is a cannon you cannot drive.
 - **Dual wield**: as bought, always or never.
 - **Collectibles**: the finder without buying it (minimap, and the Collectibles filter of the phone's map), and a teleport to the nearest one you are missing, of any type or the one you choose.
 - **Upgrades**: get all or reset all. Nitrous and staying on your feet in explosions: as bought, always or never.
