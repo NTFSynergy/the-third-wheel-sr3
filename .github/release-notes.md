@@ -5,7 +5,13 @@ The armory: weapons the game has but no cheat for, and an ammo refill.
 ### New
 - **More weapons**: Shark-O-Matic, Bling Shotgun, TOGO-13, M2 Grenade Launcher, Mollusk Launcher, Saints Pow and the STAG riot shield (those from DLC only if you own it). They are not added to your crib.
 - **More vehicles**: those the game has no cheat for, at the end of the list.
-- **Dual wield**: a pistol or SMG in each hand without the last upgrade.
+- **Dual wield**: as bought, always or never.
+- **Collectibles**: the finder without buying it, and a teleport to the nearest one you are missing.
+- **Upgrades**: get all, reset all, and no ragdoll and nitrous as bought, always or never.
+- **Respect**: set your level, or earn faster or slower.
+- **City takeover**: a district of your choice, as often as you like, or the whole city.
+
+Setting respect, upgrades and takeovers change your progress in the save for good, but do not mark it as cheated. The menu asks twice.
 - **Refill ammo**: fills up everything you carry, grenades included.
 
 - **Protect allies** now covers homies and others who follow you too, not only Heli Assault, Guardian Angel and Trafficking.

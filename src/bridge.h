@@ -19,7 +19,14 @@ enum class Command {
     RefillHealth,
     RefillAmmo,
     GiveWeapon,     // i = index in ReadArmory()
-    DualWield,      // i = 0 or 1
+    DualWield,      // i = Bought
+    Nitrous, NoRagdoll,            // i = Bought
+    CollectibleFinder,             // i = 0 or 1
+    GoToCollectible,
+    RespectGain,                   // f = factor
+    RespectLevel,                  // i = level from 1
+    GetAllUpgrades, ResetAllUpgrades,
+    TakeOverDistrict, TakeOverCity,
     GiveVehicle,    // i = index in ReadShowroom(), f = as for GameCheatOn
     AddCash,        // i = dollars
     StepTimeStage,  // i = 1 or -1

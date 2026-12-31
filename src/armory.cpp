@@ -193,27 +193,35 @@ static const unsigned DUAL_RVA       = 0x00600260 - BASE; // as the last upgrade
 static const unsigned EQUIP_SLOT_RVA = 0x005FF6E0 - BASE;
 static const unsigned IN_HAND_RVA    = 0x005FD3A0 - BASE; // weapon in hand, thiscall(inventory, 0)
 static const unsigned CAN_DUAL = 0x40000;                 // flag of a weapon type
-static const unsigned W_HANDLE = 0x08, W_TYPE = 0x19C, W_BITS = 0x1A1, BIT_DUAL = 0x04;
+static const unsigned W_TYPE = 0x19C, W_BITS = 0x1A1, BIT_DUAL = 0x04;
 
-struct Dual { void* weapon; unsigned handle[2]; }; // made so here; upgraded ones are left alone
-static std::vector<Dual> g_dual;
-static bool g_wantDual = false;
+static const unsigned BOUGHT_RVA = 0x005FD0C0 - BASE; // whether the player has the upgrade for a weapon type
 
-void SetDualWield(bool on)
+static int  g_dualMode = 0;       // 0 as bought, 1 always, 2 never
+static bool g_dualRestore = false; // back to as bought
+
+void SetDualWield(int mode)
 {
-    g_wantDual = on;
-    Log("dual wield: %s", on ? "on" : "off");
+    static const char* const NAMES[] = { "as bought", "always", "never" };
+    if (mode < 0 || mode > 2) return;
+    g_dualMode = mode;
+    g_dualRestore = mode == 0;
+    Log("dual wield: %s", NAMES[mode]);
 }
 
 void UpdateDualWield(unsigned char* exeBase, bool coop)
 {
-    const bool want = g_wantDual && !coop;
+    static bool wasCoop = false;
+    if (coop && !wasCoop) g_dualRestore = g_dualMode != 0;
+    wasCoop = coop;
+    const int mode = coop ? 0 : g_dualMode;
     unsigned char* player = GetCurrentPlayer();
-    if (!player || (!want && g_dual.empty())) return;
+    if (!player || (!mode && !g_dualRestore)) return;
     // Taking a weapon out again would disturb getting into a vehicle.
     unsigned vehicle[2];
     if (GetCurrentVehicle(vehicle)) return;
     typedef void* (__thiscall *SlotFn)(void* inventory, int slot);
+    typedef bool (__thiscall *BoughtFn)(void* inventory, void* type);
     typedef int (__cdecl *DualFn)(void* human, void* weapon);
     typedef void (__thiscall *EquipFn)(void* inventory, int slot, int now, int, int);
     void* inventory = player + P_INVENTORY;
@@ -222,24 +230,18 @@ void UpdateDualWield(unsigned char* exeBase, bool coop)
         void* type = weapon ? At<void*>(weapon, W_TYPE) : nullptr;
         if (!type || !(At<unsigned>(type, T_FLAGS) & CAN_DUAL)) continue;
         unsigned char& bits = At<unsigned char>(weapon, W_BITS);
-        const auto ours = std::find_if(g_dual.begin(), g_dual.end(), [&](const Dual& d) {
-            return d.weapon == weapon && memcmp(d.handle, (char*)weapon + W_HANDLE, 8) == 0;
-        });
-        if (want && !(bits & BIT_DUAL)) {
-            Log("dual wield: %s", At<const char*>(type, T_NAME));
+        const bool want = mode ? mode == 1 : ((BoughtFn)(exeBase + BOUGHT_RVA))(inventory, type);
+        if (want == ((bits & BIT_DUAL) != 0)) continue;
+        Log("dual wield: %s %s", At<const char*>(type, T_NAME), want ? "in both hands" : "in one hand");
+        if (want) {
             ((DualFn)(exeBase + DUAL_RVA))(player, weapon);
-            if (ours == g_dual.end() && (bits & BIT_DUAL)) {
-                Dual d = { weapon };
-                memcpy(d.handle, (char*)weapon + W_HANDLE, 8);
-                g_dual.push_back(d);
-            }
-        } else if (!want && ours != g_dual.end() && (bits & BIT_DUAL)) {
-            bits &= (unsigned char)~BIT_DUAL;
-            if (((SlotFn)(exeBase + IN_HAND_RVA))(inventory, 0) == weapon) {
-                ((EquipFn)(exeBase + EQUIP_SLOT_RVA))(inventory, SLOT_UNARMED, 1, 0, 0);
-                ((EquipFn)(exeBase + EQUIP_SLOT_RVA))(inventory, slot, 1, 0, 0);
-            }
+            continue;
+        }
+        bits &= (unsigned char)~BIT_DUAL;
+        if (((SlotFn)(exeBase + IN_HAND_RVA))(inventory, 0) == weapon) {
+            ((EquipFn)(exeBase + EQUIP_SLOT_RVA))(inventory, SLOT_UNARMED, 1, 0, 0);
+            ((EquipFn)(exeBase + EQUIP_SLOT_RVA))(inventory, slot, 1, 0, 0);
         }
     }
-    if (!want || g_dual.size() > 64) g_dual.clear(); // those not found are gone
+    g_dualRestore = false;
 }

@@ -70,6 +70,16 @@ static const Probe PROBES[] = {
     { 0x0097D88A, CALL,     0x00507100 }, // party of a human
     { 0x0097D8D9, CALL,     0x00507040 }, // next follower
     { 0x00600633, CALL,     0x00600260 }, // dual wield
+    { 0x00600624, CALL,     0x005FD0C0 }, // dual wield bought
+    { 0x0071CA84, LOAD_EAX, 0x04929C9C }, // number of upgrades
+    { 0x0071B324, LOAD_EAX, 0x04929690 }, // number of upgrades to give
+    { 0x0071EABF, CALL,     0x0071E780 }, // give an upgrade
+    { 0x0071C60E, CALL,     0x0060DD30 }, // level of an upgrade
+    { 0x006F675D, CALL,     0x009E1960 }, // add respect
+    { 0x009E1AC1, CALL,     0x0060DC30 }, // number of respect levels
+    { 0x007CEF95, CALL,     0x0060DC40 }, // respect for the levels below
+    { 0x0071E675, CALL,     0x00AB5DC0 }, // nitrous
+    { 0x0071E56D, CALL,     0x009DAE90 }, // no ragdoll
     { 0x00600312, CALL,     0x005FF6E0 }, // equip slot
     { 0x0066A414, CALL,     0x00AC0970 }, // vehicle type
     { 0x006F780D, CALL,     0x006F74C0 }, // vehicle cheat

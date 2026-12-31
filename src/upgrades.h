@@ -1,0 +1,29 @@
+// The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
+#pragma once
+
+// Upgrades, respect, city takeovers and collectibles. Unlike the other cheats these
+// change the progress in the save.
+
+enum class Bought { AsBought, Always, Never }; // for upgrades that have a switch
+enum class UpgradeSetting { Nitrous, NoRagdoll, Count };
+
+struct Progress {
+    int level, levels;        // respect level from 1, and the highest. 0 = not known yet
+    int found, collectibles;  // of all collectibles
+    bool near_;               // one that is missing can be teleported to
+};
+Progress ReadProgress(); // any thread
+
+void StartUpgradeHook(unsigned char* exeBase); // after MH_Initialize()
+
+// Tick thread.
+void UpdateUpgrades(bool coop);                       // every tick
+void SetUpgrade(UpgradeSetting which, Bought value);
+void SetCollectibleFinder(bool on);
+void SetRespectGain(float factor);
+void SetRespectLevel(int level);                      // from 1
+void GetAllUpgrades();
+void ResetAllUpgrades();                              // their effect ends with the next load
+void TakeOverDistrict();                              // the game's map opens to choose one
+void TakeOverCity();
+void GoToCollectible();                               // the closest one that is missing

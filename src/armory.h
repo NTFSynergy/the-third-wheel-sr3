@@ -20,5 +20,5 @@ void GiveWeapon(unsigned char* exeBase, int index); // index in ReadArmory()
 void RefillAmmo(unsigned char* exeBase);            // every weapon and grenade carried
 
 // One in each hand, for the weapons where the game allows it with the last upgrade.
-void SetDualWield(bool on);
+void SetDualWield(int mode); // 0 as bought, 1 always, 2 never
 void UpdateDualWield(unsigned char* exeBase, bool coop);

@@ -13,6 +13,7 @@
 #include "pad.h"
 #include "protect.h"
 #include "timers.h"
+#include "upgrades.h"
 #include "vehicles.h"
 #include "version_check.h"
 #include "weapons.h"
@@ -84,6 +85,7 @@ static DWORD WINAPI Init(LPVOID)
         StartProtectHooks((unsigned char*)g_base);
         StartWorldHooks((unsigned char*)g_base);
         StartWeaponHook((unsigned char*)g_base);
+        StartUpgradeHook((unsigned char*)g_base);
         ReadGameArt();
         StartOverlay();
         StartInputBlock();

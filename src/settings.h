@@ -14,7 +14,10 @@ struct Settings {
     bool vehicleNoDamage = false, haltNotoriety = false;
     bool protectAllies = false;
     bool noOverheating = false;
-    bool dualWield = false;
+    int  dualWield = 0;                // 0 as bought, 1 always, 2 never, also the next two
+    int  nitrous = 0, noRagdoll = 0;
+    bool finder = false;
+    float respectGain = 1.0f;
     bool bulletproofGlass = false, noFlipping = false, strongTyres = false;
     bool toGarage = false;
     int  distance = 8;                 // metres

@@ -17,6 +17,7 @@
 #include "settings.h"
 #include "showroom.h"
 #include "teleport.h"
+#include "upgrades.h"
 #include "vehicles.h"
 #include "weapons.h"
 #include "world.h"
@@ -229,6 +230,8 @@ static bool Choice(const char* name, int& current, const char* const* names, int
 
 // ---- What is switched on, and remembering it ----
 
+static const float GAINS[] = { 1.0f, 1.5f, 2.0f, 3.0f, 0.25f, 0.5f };
+
 static struct {
     unsigned flags = 0;           // CheatFlag
     unsigned bits = 0;            // PLAYER_*
@@ -236,7 +239,10 @@ static struct {
     bool halt = false;
     bool super = false;           // not remembered
     float world[(int)WorldSetting::Count] = { 1, 1, 1, 1, 1 }; // not remembered
-    bool cool = false, dual = false; // weapons
+    bool cool = false; // weapons
+    int  dual = 0, nitrous = 0, ragdoll = 0; // Bought
+    bool finder = false;
+    int  gain = 0;                // index in GAINS
     int  rate = 0;                // index in RATE; not remembered
     bool glass = false, noFlip = false, tyres = false;
     int  power = 0, speed = 0;    // index in POWER and TOP; not remembered
@@ -273,6 +279,10 @@ static Settings Current()
     s.protectAllies = M.protect;
     s.noOverheating = M.cool;
     s.dualWield = M.dual;
+    s.nitrous = M.nitrous;
+    s.noRagdoll = M.ragdoll;
+    s.finder = M.finder;
+    s.respectGain = GAINS[M.gain];
     s.bulletproofGlass = M.glass;
     s.noFlipping = M.noFlip;
     s.strongTyres = M.tyres;
@@ -301,7 +311,12 @@ void StartMenu()
     for (const auto& c : car)
         if (c.on) { c.mine = true; PostCommand(Command::Vehicle, (int)c.which, 1.0f); }
     M.places = s.places;
-    if (s.dualWield) { M.dual = true; PostCommand(Command::DualWield, 1); }
+    if (s.dualWield) { M.dual = s.dualWield; PostCommand(Command::DualWield, M.dual); }
+    if (s.nitrous) { M.nitrous = s.nitrous; PostCommand(Command::Nitrous, M.nitrous); }
+    if (s.noRagdoll) { M.ragdoll = s.noRagdoll; PostCommand(Command::NoRagdoll, M.ragdoll); }
+    if (s.finder) { M.finder = true; PostCommand(Command::CollectibleFinder, 1); }
+    for (int i = 1; i < 6; ++i)
+        if (s.respectGain == GAINS[i]) { M.gain = i; PostCommand(Command::RespectGain, 0, GAINS[i]); }
     if (s.noOverheating) { M.cool = true; PostCommand(Command::Weapon, (int)WeaponSetting::NoOverheating, 1.0f); }
     if (s.haltNotoriety) { M.halt = true; PostCommand(Command::HaltNotorietyOn); }
     M.taken = (int)(s.damageTaken * 2.0f + 0.5f);
@@ -340,6 +355,25 @@ static void BitToggle(const char* name, unsigned mask, const char* help = NULL)
     if (!Toggle(name, (bits & mask) != 0, help)) return;
     bits ^= mask;
     PostCommand((bits & mask) ? Command::PlayerBitOn : Command::PlayerBitOff, (int)mask);
+}
+
+// For what cannot be undone: has to be pressed twice.
+static bool Sure(const char* name, const char* verb, const char* help)
+{
+    static ImGuiID asked = 0;
+    static double  since = -10.0;
+    const ImGuiID id = ImHashStr(name);
+    const bool sure = id == asked && ImGui::GetTime() - since < 3.0;
+    if (!Row(name, Kind::Push, sure ? "Sure?" : verb, sure, help).use) return false;
+    asked = sure ? 0 : id;
+    since = ImGui::GetTime();
+    return sure;
+}
+
+static void BoughtChoice(const char* name, int& value, Command command, const char* help)
+{
+    static const char* const NAMES[] = { "As bought", "Always", "Never" };
+    if (Choice(name, value, NAMES, 3, help)) PostCommand(command, value);
 }
 
 static void Multiplier(const char* name, Command command, int& halves, int maxHalves)
@@ -444,7 +478,29 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
     static const char* const CASH_NAMES[] = { "Cash $10,000", "Cash $100,000", "Cash $1,000,000" };
     for (int i = 0; i < 3; ++i)
         if (Push(CASH_NAMES[i], "Add", "The game stops at $20,000,000")) PostCommand(Command::AddCash, CASH[i]);
+    BoughtChoice("No ragdoll", M.ragdoll, Command::NoRagdoll, "Explosions do not throw you around");
     CheatRows(cheats, PLAYER);
+
+    // From here on the save changes for good.
+    static const char* const GAIN_NAMES[] = { "Normal", "x1.5", "x2", "x3", "x0.25", "x0.5" };
+    if (Choice("Respect gain", M.gain, GAIN_NAMES, 6, "What you earn from now on"))
+        PostCommand(Command::RespectGain, 0, GAINS[M.gain]);
+    const Progress now = ReadProgress();
+    if (now.levels > 0) {
+        static int level = 0;
+        if (level < 1 || level > now.levels) level = now.level;
+        char text[8];
+        static char help[40];
+        snprintf(text, sizeof(text), "%d", level);
+        snprintf(help, sizeof(help), "You are at level %d of %d", now.level, now.levels);
+        if (const int step = Step("Respect level", text, help)) level = (level - 1 + step + now.levels) % now.levels + 1;
+        if (Sure("Set respect level", "Set", "Changes the save for good. Upgrades you bought stay"))
+            PostCommand(Command::RespectLevel, level);
+    }
+    if (Sure("Get all upgrades", "Get", "Changes the save for good. No city takeover"))
+        PostCommand(Command::GetAllUpgrades);
+    if (Sure("Reset all upgrades", "Reset", "Changes the save for good. Save and load to finish"))
+        PostCommand(Command::ResetAllUpgrades);
 }
 
 static void DrawWeapons(const std::vector<GameCheat>& cheats)
@@ -456,10 +512,7 @@ static void DrawWeapons(const std::vector<GameCheat>& cheats)
         M.cool = !M.cool;
         PostCommand(Command::Weapon, (int)WeaponSetting::NoOverheating, M.cool ? 1.0f : 0.0f);
     }
-    if (Toggle("Dual wield", M.dual, "Pistols, SMGs and whatever else the game allows")) {
-        M.dual = !M.dual;
-        PostCommand(Command::DualWield, M.dual);
-    }
+    BoughtChoice("Dual wield", M.dual, Command::DualWield, "Pistols, SMGs and whatever else the game allows");
     static const char* const RATE_NAMES[] = { "Normal", "x1.5", "x2", "x3", "x5" };
     static const float RATE[] = { 1.0f, 1.5f, 2.0f, 3.0f, 5.0f };
     if (Choice("Fire rate", M.rate, RATE_NAMES, 5, "Guns of vehicles too"))
@@ -562,6 +615,10 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
         PostCommand(M.freeze ? Command::FreezeTimersOn : Command::FreezeTimersOff);
     }
     CheatRows(cheats, WORLD);
+    if (Sure("Take over a district", "Choose", "Changes the save for good. The map opens"))
+        PostCommand(Command::TakeOverDistrict);
+    if (Sure("Take over the city", "All", "Changes the save for good. Every district"))
+        PostCommand(Command::TakeOverCity);
 }
 
 static const char* Coordinates(const Position& p, int row) // the help line keeps the pointer
@@ -593,6 +650,15 @@ static void DrawTeleport()
     if (ReadLastPosition(last) && Push("Go back", "Go", "Where you were before")) RequestTeleport(last);
     if (!HasWaypoint()) Row("Map waypoint", Kind::Push, "None", false, "Mark a place on the game's map first");
     else if (Push("Map waypoint", "Go", "The road closest to it")) RequestWaypointTeleport();
+    const Progress now = ReadProgress();
+    static char help[40];
+    snprintf(help, sizeof(help), "You have %d of %d", now.found, now.collectibles);
+    if (!now.near_) Row("Nearest collectible", Kind::Push, "None", false, help);
+    else if (Push("Nearest collectible", "Go", help)) PostCommand(Command::GoToCollectible);
+    if (Toggle("Collectible finder", M.finder, "Shows them on the map, as the upgrade does")) {
+        M.finder = !M.finder;
+        PostCommand(Command::CollectibleFinder, M.finder);
+    }
     static const char* const USES[] = { "Go there", "Delete it" };
     static int use = 0;
     if (!M.places.empty()) Choice("Choosing a place", use, USES, 2);

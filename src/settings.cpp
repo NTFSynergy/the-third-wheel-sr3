@@ -19,7 +19,7 @@ static const Switch SWITCHES[] = {
     { "halt_notoriety",    &Settings::haltNotoriety },
     { "protect_allies",    &Settings::protectAllies },
     { "no_overheating",    &Settings::noOverheating },
-    { "dual_wield",        &Settings::dualWield },
+    { "collectible_finder", &Settings::finder },
     { "bulletproof_glass", &Settings::bulletproofGlass },
     { "no_flipping",       &Settings::noFlipping },
     { "strong_tyres",      &Settings::strongTyres },
@@ -37,6 +37,10 @@ std::string FormatSettings(const Settings& s)
     snprintf(line, sizeof(line), "spawn_distance=%d\r\n", s.distance);
     out += line;
     snprintf(line, sizeof(line), "damage_taken=%.1f\r\ndamage_dealt=%.1f\r\n", s.damageTaken, s.damageDealt);
+    out += line;
+    snprintf(line, sizeof(line), "dual_wield=%d\r\nnitrous=%d\r\nno_ragdoll=%d\r\n", s.dualWield, s.nitrous, s.noRagdoll);
+    out += line;
+    snprintf(line, sizeof(line), "respect_gain=%.2f\r\n", s.respectGain);
     out += line;
     for (const std::string& name : s.cheats) out += "cheat=" + name + "\r\n";
     if (!s.places.empty()) out += "; Places to teleport to. You can change the names here while the game is off.\r\n";
@@ -84,6 +88,10 @@ Settings ParseSettings(const std::string& text)
         if (key == "spawn_distance") s.distance = (int)Number(value.c_str(), 50.0f, 8.0f);
         if (key == "damage_taken") s.damageTaken = Number(value.c_str(), 5.0f, 1.0f);
         if (key == "damage_dealt") s.damageDealt = Number(value.c_str(), 10.0f, 1.0f);
+        if (key == "dual_wield") s.dualWield = (int)Number(value.c_str(), 2.0f, 0.0f);
+        if (key == "nitrous") s.nitrous = (int)Number(value.c_str(), 2.0f, 0.0f);
+        if (key == "no_ragdoll") s.noRagdoll = (int)Number(value.c_str(), 2.0f, 0.0f);
+        if (key == "respect_gain") s.respectGain = Number(value.c_str(), 3.0f, 1.0f);
         Settings::Place place;
         if (key == "place" && s.places.size() < MAX_PLACES && ParsePlace(value, place))
             s.places.push_back(place);

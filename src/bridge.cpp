@@ -12,6 +12,7 @@
 #include "teleport.h"
 #include "throttle.h"
 #include "timers.h"
+#include "upgrades.h"
 #include "vehicles.h"
 #include "weapons.h"
 #include "world.h"
@@ -79,7 +80,17 @@ static void Execute(const Request& r, unsigned char* base)
     case Command::RefillHealth: RefillHealth(); break;
     case Command::RefillAmmo:   RefillAmmo(base); break;
     case Command::GiveWeapon:   GiveWeapon(base, r.i); break;
-    case Command::DualWield:    SetDualWield(r.i != 0); break;
+    case Command::DualWield:    SetDualWield(r.i); break;
+    case Command::Nitrous:      SetUpgrade(UpgradeSetting::Nitrous, (Bought)r.i); break;
+    case Command::NoRagdoll:    SetUpgrade(UpgradeSetting::NoRagdoll, (Bought)r.i); break;
+    case Command::CollectibleFinder: SetCollectibleFinder(r.i != 0); break;
+    case Command::GoToCollectible:   GoToCollectible(); break;
+    case Command::RespectGain:  SetRespectGain(r.f); break;
+    case Command::RespectLevel: SetRespectLevel(r.i); break;
+    case Command::GetAllUpgrades:    GetAllUpgrades(); break;
+    case Command::ResetAllUpgrades:  ResetAllUpgrades(); break;
+    case Command::TakeOverDistrict:  TakeOverDistrict(); break;
+    case Command::TakeOverCity:      TakeOverCity(); break;
     case Command::GiveVehicle:  GiveVehicle(base, r.i, r.f); break;
     case Command::AddCash:      AddCash(r.i); break;
     case Command::StepTimeStage: StepTimeStage(base, r.i); break;
@@ -137,6 +148,7 @@ void RunTickBridge(unsigned char* exeBase)
     UpdateWorld(exeBase);
     UpdateVehicle(coop);
     UpdateWeapon(coop);
+    UpdateUpgrades(coop);
     UpdateTeleport(exeBase, coop);
 
     // The game writes the byte when its own halt ends, so reapply every tick.
