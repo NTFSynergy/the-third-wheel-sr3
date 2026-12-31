@@ -423,7 +423,7 @@ static void CheatList(const std::vector<GameCheat>& cheats, CheatKind kind, cons
 static const struct { const char* name; const char* label; Section section; const char* help; } PLACES[] = {
     { "R-E-S-P-E-C-T",      "Add respect",        PLAYER,   "100,000 points. Respect gain counts for it too" },
     { "All Weapons",        "Weapon set",         WEAPONS,  "What the game's All Weapons cheat gives, not all below" },
-    { "Michael Bay Mode",   "Michael Bay mode",   WEAPONS,  "Super explosions, by the game's own cheat" },
+    { "Michael Bay Mode",   "Michael Bay mode",   WEAPONS,  "All explosions are bigger, not only yours" },
     { "Fixer Up",           "Repair",             VEHICLES, "Your current vehicle" },
     { "InfiniteMass",       "Infinite mass",      VEHICLES, "Pushes everything out of the way" },
     { "No Hud",             "Hide HUD",           WORLD,    NULL },
@@ -432,7 +432,7 @@ static const struct { const char* name; const char* label; Section section; cons
     { "Raining Peds",       "Raining peds",       WORLD,    "People fall from the sky" },
     { "Ped War",            "Ped war",            WORLD,    "Everybody attacks you on sight" },
     { "Drunk",              "Drunk peds",         WORLD,    NULL },
-    { "Evil Cars",          "Evil cars",          WORLD,    NULL },
+    { "Evil Cars",          "Evil cars",          WORLD,    "Civilian cars try to run you over" },
 };
 
 // Names not listed above, for example from other mods, go to World.
@@ -501,7 +501,7 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
     }
     if (Sure("Get all upgrades", "Get", "Free. Changes the save for good. No cars, clothes, cribs"))
         PostCommand(Command::GetAllUpgrades);
-    if (Sure("Reset all upgrades", "Reset", "Changes the save for good. Save and load to finish"))
+    if (Sure("Reset all upgrades", "Reset", "For good. Save and load to finish, then buy them again"))
         PostCommand(Command::ResetAllUpgrades);
 }
 
@@ -519,7 +519,7 @@ static void DrawWeapons(const std::vector<GameCheat>& cheats)
     static const float RATE[] = { 1.0f, 1.5f, 2.0f, 3.0f, 5.0f };
     if (Choice("Fire rate", M.rate, RATE_NAMES, 5, "How fast you shoot. Guns of vehicles too"))
         PostCommand(Command::Weapon, (int)WeaponSetting::FireRate, RATE[M.rate]);
-    FlagToggle("One-hit kills", FLAG_GOLDEN_GUN);
+    FlagToggle("One-hit kills", FLAG_GOLDEN_GUN, "With weapons, not with your fists");
     FlagToggle("Bloody mess", FLAG_BLOODY_MESS, "Everyone who is killed bursts");
     CheatRows(cheats, WEAPONS);
     const std::vector<ArmoryWeapon> weapons = ReadArmory();
@@ -623,7 +623,7 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
         PostCommand(Command::TakeOverDistrict);
         CloseMenu(); // the map needs the input
     }
-    if (Sure("Take over the city", "All", "Changes the save for good. Every district at once"))
+    if (Sure("Take over the city", "All", "For good: every district, and the achievements with it"))
         PostCommand(Command::TakeOverCity);
 }
 
@@ -657,11 +657,15 @@ static void DrawTeleport()
     if (!HasWaypoint()) Row("Map waypoint", Kind::Push, "None", false, "Mark a place on the game's map first");
     else if (Push("Map waypoint", "Go", "The road closest to it")) RequestWaypointTeleport();
     const Progress now = ReadProgress();
+    static const char* const KINDS[] = { "Any", "Drug packages", "Money pallets", "Sex dolls", "Photo ops" };
+    static const int PHOTO_OPS = 4;
+    static int kind = 0;
+    Choice("Collectible type", kind, KINDS, 5, "Which ones the row below looks for");
     static char help[80];
-    snprintf(help, sizeof(help), now.near_ ? "You have %d of %d" : "None found around here. You have %d of %d",
-             now.found, now.collectibles);
-    if (!now.near_) Row("Nearest collectible", Kind::Push, "None", false, help);
-    else if (Push("Nearest collectible", "Go", help)) PostCommand(Command::GoToCollectible);
+    snprintf(help, sizeof(help), "You have %d of %d%s", now.found[kind], now.collectibles[kind],
+             now.near_[kind] && kind == PHOTO_OPS ? ". No fan there? Walk away and come back" : "");
+    if (!now.near_[kind]) Row("Nearest collectible", Kind::Push, "None", false, help);
+    else if (Push("Nearest collectible", "Go", help)) PostCommand(Command::GoToCollectible, kind);
     if (Toggle("Collectible finder", M.finder, "On the minimap. For the phone's map: its Collectibles filter")) {
         M.finder = !M.finder;
         PostCommand(Command::CollectibleFinder, M.finder);

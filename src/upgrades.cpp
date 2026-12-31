@@ -47,7 +47,7 @@ static const unsigned P_RESPECT = 0x1ED0, P_IN_LEVEL = 0x1ED4, P_LEVEL = 0x1ED8;
 
 // Four kinds of collectibles with up to 20 each.
 static const unsigned COLLECT_RVA = 0x048A7370 - BASE, KIND_SIZE = 0x148, KIND_COUNT = 0x140;
-static const unsigned C_SIZE = 0x10, C_FOUND = 0x08, C_ICON = 0x0C; // at 0 the handle
+static const unsigned C_SIZE = 0x10, C_FOUND = 0x08; // at 0 the handle
 static const unsigned O_POSITION = 0x40;
 
 template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)p + offset); }
@@ -291,24 +291,11 @@ template <class F> static void EachCollectible(F f)
     }
 }
 
-// Test builds: whether the game knows a place for each.
-static void LogCollectibles()
-{
-    int loaded = 0;
-    EachCollectible([&](int kind, int i, unsigned char* c) {
-        void* object = ObjectFromHandle((unsigned*)c);
-        if (object) ++loaded;
-        const Position p = object ? At<Position>(object, O_POSITION) : Position();
-        Log("collectible %d/%d: handle %08X %08X, found %d, icon %d, %s %.1f %.1f %.1f", kind, i, At<unsigned>(c, 0),
-            At<unsigned>(c, 4), c[C_FOUND], At<int>(c, C_ICON), object ? "at" : "not loaded", p.x, p.y, p.z);
-    });
-    Log("collectibles: %d loaded", loaded);
-}
-
-static bool Closest(const Position& here, Position& to)
+static bool Closest(const Position& here, int wanted, Position& to)
 {
     float best = 1e30f;
-    EachCollectible([&](int, int, unsigned char* c) {
+    EachCollectible([&](int kind, int, unsigned char* c) {
+        if (wanted && kind + 1 != wanted) return;
         void* object = c[C_FOUND] ? nullptr : ObjectFromHandle((unsigned*)c);
         if (!object) return;
         const Position p = At<Position>(object, O_POSITION);
@@ -320,13 +307,13 @@ static bool Closest(const Position& here, Position& to)
     return best < 1e30f;
 }
 
-void GoToCollectible()
+void GoToCollectible(int kind)
 {
     unsigned char* player = GetCurrentPlayer();
     if (!player) return;
-    LogCollectibles();
     Position to = {};
-    if (!Closest(At<Position>(player, O_POSITION), to)) return;
+    if (!Closest(At<Position>(player, O_POSITION), kind, to)) return;
+    Log("collectible of kind %d", kind);
     to.y += 1.0f;
     RequestTeleport(to);
 }
@@ -343,9 +330,13 @@ void UpdateUpgrades(bool coop)
     Progress p = {};
     p.levels = Levels();
     p.level = At<int>(player, P_LEVEL) + 1;
-    EachCollectible([&](int, int, unsigned char* c) { ++p.collectibles; p.found += c[C_FOUND] != 0; });
+    EachCollectible([&](int kind, int, unsigned char* c) {
+        const int found = c[C_FOUND] != 0;
+        ++p.collectibles[0], p.found[0] += found;
+        ++p.collectibles[kind + 1], p.found[kind + 1] += found;
+    });
     Position to;
-    p.near_ = Closest(At<Position>(player, O_POSITION), to);
+    for (int kind = 0; kind < 5; ++kind) p.near_[kind] = Closest(At<Position>(player, O_POSITION), kind, to);
     std::lock_guard<std::mutex> guard(g_lock);
     g_progress = p;
 }

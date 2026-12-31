@@ -60,7 +60,7 @@ The mouse works for everything except search.
 | Weapons | Ammo, reload, overheating, fire rate, one-hit kills, bloody mess, super explosions, ammo refill, dual wield, every weapon that works outside of missions, also those without a cheat |
 | Vehicles | No damage, smash other cars, repair, infinite mass, bulletproof glass, no flat tyres, resist flipping, engine power, top speed, nitrous, every vehicle, also those without a cheat, in front of you or in the garage |
 | World | Weather, time of day, pedestrian types, how full the streets are, patrols, slow and fast motion, protected allies, frozen timers, hidden HUD, low gravity, raining peds and the rest of the game's cheat list, taking over a district or the whole city |
-| Teleport | Save places and go back to them, or go to the waypoint on the map, with your vehicle. To the nearest collectible, or show them on the minimap and, with its Collectibles filter, on the phone's map |
+| Teleport | Save places and go back to them, or go to the waypoint on the map, with your vehicle. To the nearest collectible (any, or one of the four types), or show them on the minimap and, with its Collectibles filter, on the phone's map |
 | Notoriety | Stop it rising, or set the level per gang and for the police |
 
 The mod is for single player. In co-op it switches its cheats off and the menu says
@@ -72,6 +72,7 @@ failing. In a mission, teleporting can confuse the script, so better do it outsi
 
 **Respect, upgrades and takeovers change your progress for good.** They do not mark the save as cheated. The menu
 can lower the level and take upgrades away again, but a takeover can only be undone with an older save.
+Taking over districts or the whole city also unlocks achievements, and those stay even with an older save.
 
 ## Settings
 

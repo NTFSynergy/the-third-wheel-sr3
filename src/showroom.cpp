@@ -17,6 +17,7 @@ static const int MAX_SLOTS = 1024;
 // A vehicle type, from vehicles.xtbl.
 static const unsigned T_NAME = 0x00, NAME_SIZE = 24, T_DLC = 0x1C; // DLC: -1 = none
 static const unsigned T_SHOWN = 0x432; // wchar_t[24]
+static const unsigned T_VARIANTS = 0x20; // number of them. The game builds nothing without a real one
 
 // Not visible to other files: two types with one name share their list code and corrupt memory.
 namespace { struct ListedVehicle { ExtraVehicle vehicle; int slot; }; }
@@ -43,6 +44,13 @@ static std::string NameOf(const unsigned char* type)
     return std::string(name, strnlen(name, NAME_SIZE));
 }
 
+static int Variants(const unsigned char* type)
+{
+    int count;
+    memcpy(&count, type + T_VARIANTS, sizeof(count));
+    return count;
+}
+
 static bool Owned(unsigned char* exeBase, const unsigned char* type)
 {
     return ((bool (__cdecl*)(int))(exeBase + OWNS_DLC_RVA))((signed char)type[T_DLC]);
@@ -64,9 +72,10 @@ void UpdateShowroom(unsigned char* exeBase)
         memcpy(text, type + T_SHOWN, NAME_SIZE * sizeof(wchar_t));
         const std::string name = NameOf(type), shown = PlainText(text);
         const bool owned = Owned(exeBase, type);
-        Log("vehicle %d %s \"%s\" has no cheat%s", slot, name.c_str(), shown.c_str(),
-            owned ? "" : ", left out: DLC not installed");
-        if (owned && !name.empty()) list.push_back({ { name, shown.empty() ? name : shown }, slot });
+        const int variants = Variants(type);
+        Log("vehicle %d %s \"%s\" has no cheat, %d variants%s", slot, name.c_str(), shown.c_str(), variants,
+            !owned ? ", left out: DLC not installed" : variants < 1 ? ", left out" : "");
+        if (owned && variants > 0 && !name.empty()) list.push_back({ { name, shown.empty() ? name : shown }, slot });
     }
     // Several share a name, so the internal one is always there.
     for (ListedVehicle& e : list)
@@ -81,7 +90,7 @@ void GiveVehicle(unsigned char* exeBase, int index, float distance)
     if (!GetCurrentPlayer() || index < 0 || index >= (int)g_entries.size()) return;
     const ListedVehicle& e = g_entries[index];
     const unsigned char* type = Type(exeBase, e.slot);
-    if (!type || NameOf(type) != e.vehicle.name || !Owned(exeBase, type)) {
+    if (!type || NameOf(type) != e.vehicle.name || !Owned(exeBase, type) || Variants(type) < 1) {
         Log("vehicle %s: not there any more", e.vehicle.name.c_str());
         return;
     }
@@ -90,6 +99,6 @@ void GiveVehicle(unsigned char* exeBase, int index, float distance)
         return;
     }
     Log("vehicle %s: used", e.vehicle.name.c_str()); // first, so a crash shows which one did it
-    const short data[2] = { (short)e.slot, -1 };     // slot, variant: any
+    const short data[2] = { (short)e.slot, 0 };      // slot, variant: the first. -1 means none
     ((void (__cdecl*)(const short*, int))(exeBase + GIVE_RVA))(data, 1);
 }

@@ -9,8 +9,9 @@ enum class UpgradeSetting { Nitrous, NoRagdoll, Count };
 
 struct Progress {
     int level, levels;        // respect level from 1, and the highest. 0 = not known yet
-    int found, collectibles;  // of all collectibles
-    bool near_;               // one that is missing can be teleported to
+    // Collectibles: 0 = all, then drug packages, money pallets, sex dolls, photo ops.
+    int found[5], collectibles[5];
+    bool near_[5];            // one that is missing can be teleported to
 };
 Progress ReadProgress(); // any thread
 
@@ -26,4 +27,4 @@ void GetAllUpgrades();
 void ResetAllUpgrades();                              // their effect ends with the next load
 void TakeOverDistrict();                              // the game's map opens to choose one
 void TakeOverCity();
-void GoToCollectible();                               // the closest one that is missing
+void GoToCollectible(int kind);                       // the closest one that is missing, kinds as above

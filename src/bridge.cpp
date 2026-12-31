@@ -84,7 +84,7 @@ static void Execute(const Request& r, unsigned char* base)
     case Command::Nitrous:      SetUpgrade(UpgradeSetting::Nitrous, (Bought)r.i); break;
     case Command::NoRagdoll:    SetUpgrade(UpgradeSetting::NoRagdoll, (Bought)r.i); break;
     case Command::CollectibleFinder: SetCollectibleFinder(r.i != 0); break;
-    case Command::GoToCollectible:   GoToCollectible(); break;
+    case Command::GoToCollectible:   GoToCollectible(r.i); break;
     case Command::RespectGain:  SetRespectGain(r.f); break;
     case Command::RespectLevel: SetRespectLevel(r.i); break;
     case Command::GetAllUpgrades:    GetAllUpgrades(); break;
