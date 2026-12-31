@@ -20,7 +20,7 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cmake -S . -B build -A Win32
       - run: cmake --build build --config Release
       - name: Pack
@@ -35,14 +35,14 @@ jobs:
           $lines = @("### SHA-256") + $lines
           $lines | Tee-Object -FilePath hashes.md
           $lines | Add-Content $env:GITHUB_STEP_SUMMARY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: TheThirdWheel
           path: dist
       # A public, signed record that these files were built here from this commit.
       # Check with: gh attestation verify <file> --repo NTFSynergy/the-third-wheel-sr3
       - if: github.event_name != 'pull_request'
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest@v4
         with:
           subject-path: |
             dist/scripts/TheThirdWheel.asi
