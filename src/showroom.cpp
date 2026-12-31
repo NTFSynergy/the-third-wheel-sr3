@@ -18,16 +18,17 @@ static const int MAX_SLOTS = 1024;
 static const unsigned T_NAME = 0x00, NAME_SIZE = 24, T_DLC = 0x1C; // DLC: -1 = none
 static const unsigned T_SHOWN = 0x432; // wchar_t[24]
 
-struct Entry { ExtraVehicle vehicle; int slot; };
+// Not visible to other files: two types with one name share their list code and corrupt memory.
+namespace { struct ListedVehicle { ExtraVehicle vehicle; int slot; }; }
 static std::mutex         g_lock; // guards g_entries
-static std::vector<Entry> g_entries;
+static std::vector<ListedVehicle> g_entries;
 static bool               g_loaded = false;
 
 std::vector<ExtraVehicle> ReadShowroom()
 {
     std::lock_guard<std::mutex> guard(g_lock);
     std::vector<ExtraVehicle> list;
-    for (const Entry& e : g_entries) list.push_back(e.vehicle);
+    for (const ListedVehicle& e : g_entries) list.push_back(e.vehicle);
     return list;
 }
 
@@ -52,7 +53,7 @@ void UpdateShowroom(unsigned char* exeBase)
     // The cheats come from their own table, which has to be there first.
     if (g_loaded || !GetCurrentPlayer() || !HasVehicleCheat(exeBase, -1)) return;
     g_loaded = true;
-    std::vector<Entry> list;
+    std::vector<ListedVehicle> list;
     int used = 0;
     for (int slot = 0; slot < MAX_SLOTS; ++slot) {
         const unsigned char* type = Type(exeBase, slot);
@@ -68,7 +69,7 @@ void UpdateShowroom(unsigned char* exeBase)
         if (owned && !name.empty()) list.push_back({ { name, shown.empty() ? name : shown }, slot });
     }
     // Several share a name, so the internal one is always there.
-    for (Entry& e : list)
+    for (ListedVehicle& e : list)
         if (e.vehicle.label != e.vehicle.name) e.vehicle.label += " (" + e.vehicle.name + ")";
     Log("showroom: %d of %d vehicles have no cheat", (int)list.size(), used);
     std::lock_guard<std::mutex> guard(g_lock);
@@ -78,7 +79,7 @@ void UpdateShowroom(unsigned char* exeBase)
 void GiveVehicle(unsigned char* exeBase, int index, float distance)
 {
     if (!GetCurrentPlayer() || index < 0 || index >= (int)g_entries.size()) return;
-    const Entry& e = g_entries[index];
+    const ListedVehicle& e = g_entries[index];
     const unsigned char* type = Type(exeBase, e.slot);
     if (!type || NameOf(type) != e.vehicle.name || !Owned(exeBase, type)) {
         Log("vehicle %s: not there any more", e.vehicle.name.c_str());

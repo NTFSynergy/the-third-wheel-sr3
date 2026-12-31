@@ -57,15 +57,16 @@ template <size_t N> static bool In(const char* const (&names)[N], const char* na
 
 template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)p + offset); }
 
-struct Entry { ArmoryWeapon weapon; int type; int slot; };
+// Not visible to other files: two types with one name share their list code and corrupt memory.
+namespace { struct ListedWeapon { ArmoryWeapon weapon; int type; int slot; }; }
 static std::mutex         g_lock;    // guards g_entries
-static std::vector<Entry> g_entries;
+static std::vector<ListedWeapon> g_entries;
 
 std::vector<ArmoryWeapon> ReadArmory()
 {
     std::lock_guard<std::mutex> guard(g_lock);
     std::vector<ArmoryWeapon> list;
-    for (const Entry& e : g_entries) list.push_back(e.weapon);
+    for (const ListedWeapon& e : g_entries) list.push_back(e.weapon);
     return list;
 }
 
@@ -86,7 +87,7 @@ static void Load(unsigned char* exeBase)
 {
     const int count = At<int>(exeBase, TYPE_COUNT_RVA);
     if (count <= 0 || count > MAX_TYPES) return;
-    std::vector<Entry> list;
+    std::vector<ListedWeapon> list;
     std::vector<void*> items; // of the ones in list
     int used = 0;
     for (int i = 0; i < count; ++i) {
@@ -116,19 +117,19 @@ static void Load(unsigned char* exeBase)
         if (strcmp(name, "StagShield") == 0) list.back().weapon.label += " (STAG)";
     }
     if (list.empty()) return;
-    const std::vector<Entry> before = list;
-    for (Entry& e : list) {
-        const auto same = [&](const Entry& other) { return other.weapon.label == e.weapon.label; };
+    const std::vector<ListedWeapon> before = list;
+    for (ListedWeapon& e : list) {
+        const auto same = [&](const ListedWeapon& other) { return other.weapon.label == e.weapon.label; };
         if (std::count_if(before.begin(), before.end(), same) > 1) e.weapon.label += " (" + e.weapon.name + ")";
     }
     // In the order of the weapon slots. What other mods add comes last.
-    std::stable_sort(list.begin(), list.end(), [](const Entry& a, const Entry& b) {
+    std::stable_sort(list.begin(), list.end(), [](const ListedWeapon& a, const ListedWeapon& b) {
         if (a.weapon.usual != b.weapon.usual) return a.weapon.usual;
         if (a.slot != b.slot) return a.slot < b.slot;
         return a.weapon.label < b.weapon.label;
     });
     Log("armory: %d of %d weapons listed, %d unknown", (int)list.size(), used,
-        (int)std::count_if(list.begin(), list.end(), [](const Entry& e) { return !e.weapon.usual; }));
+        (int)std::count_if(list.begin(), list.end(), [](const ListedWeapon& e) { return !e.weapon.usual; }));
     std::lock_guard<std::mutex> guard(g_lock);
     g_entries.swap(list);
 }
@@ -142,7 +143,7 @@ void UpdateArmory(unsigned char* exeBase)
 void GiveWeapon(unsigned char* exeBase, int index)
 {
     if (!GetCurrentPlayer() || index < 0 || index >= (int)g_entries.size()) return;
-    const Entry& e = g_entries[index];
+    const ListedWeapon& e = g_entries[index];
     unsigned char* type = Type(exeBase, e.type);
     const char* name = type ? At<const char*>(type, T_NAME) : nullptr;
     if (!name || e.weapon.name != name || !Owned(exeBase, type)) {

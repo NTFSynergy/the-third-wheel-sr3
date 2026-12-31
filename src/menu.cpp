@@ -550,6 +550,7 @@ static void DrawVehicles(const std::vector<GameCheat>& cheats)
     static const float TOP[] = { 1.0f, 1.25f, 1.5f, 2.0f, 3.0f };
     if (Choice("Top speed", M.speed, TOP_NAMES, 5, "Raises the limit. Engine power gets you there"))
         PostCommand(Command::Vehicle, (int)VehicleSetting::TopSpeed, TOP[M.speed]);
+    BoughtChoice("Nitrous", M.nitrous, Command::Nitrous, "For the vehicle you are in");
     CheatRows(cheats, VEHICLES);
     static const char* const WHERE[] = { "In front", "Garage" };
     // In step with METRES.
