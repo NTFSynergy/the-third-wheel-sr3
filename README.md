@@ -5,7 +5,7 @@ An unofficial in-game cheat menu for the original 2011 *Saints Row: The Third*
 with keyboard, mouse and Xbox controllers.
 
 **It does not mark your save as cheated.** The menu runs the game's cheat functions
-without the step that marks the session. Achievements can probably still unlock.
+without the step that marks the session. Achievements still unlock.
 Back up your saves anyway.
 
 Not affiliated with Volition, Deep Silver or Plaion. No game files are included; you
@@ -13,12 +13,12 @@ need your own copy of the game.
 
 ## Which game version
 
-The Steam version, with `SaintsRowTheThird_DX11.exe` (tested with the file whose MD5 is
+The Steam and GOG versions, with `SaintsRowTheThird_DX11.exe` (tested with the file whose MD5 is
 `7d63affe27488f36322cc9d8b78d5981`). The mod uses fixed addresses, so at start it
 checks that the game's code is what it expects. If it is not, the mod does nothing and
 writes the reason to `TheThirdWheel.log`.
 
-The GOG version works too, a player has confirmed it. *The Third Remastered* and the
+The GOG version was confirmed by a player. *The Third Remastered* and the
 DirectX 9 exe do not work.
 
 ## Together with other mods

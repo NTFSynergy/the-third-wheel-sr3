@@ -1,4 +1,4 @@
-The armory: weapons the game has but no cheat for, and an ammo refill.
+More weapons and vehicles, collectibles, upgrades, respect and city takeover.
 
 **It still does not mark your save as cheated.** Back up your saves anyway.
 
@@ -25,7 +25,7 @@ The GOG version works, confirmed by a player.
 ### Fixed
 - Choosing a teleport while another was on its way did nothing. The menu now says "Wait" until you have arrived.
 - After Alt+Tab the menu could be cut off on the right.
-- Input is never kept from the game when the menu is not on screen.
+- Input is never kept from the game when the menu is not on screen. This may be why a player lost all input after Alt+Tab; I could not reproduce it, so tell me if it still happens.
 - With No damage on, an escort failed right at the start because the game saw the vehicle as destroyed. Repairing a vehicle with No damage on had the same problem.
 - Frozen timers in Snatch, Mayhem and Trail Blazing could start running again.
 - Ped war and evil cars are no longer switched on again after loading a save.
@@ -35,6 +35,6 @@ The GOG version works, confirmed by a player.
 2. Copy the `scripts` folder from `TheThirdWheel.zip` next to the game exe. Replace the old files; your settings stay.
 3. Start the game in DirectX 11 mode and press Insert, or L3 + R3 on a controller.
 
-Works with the Steam version. If the game's code is too different, the mod does nothing and writes the reason to `scripts\TheThirdWheel.log`.
+Works with the Steam and GOG versions. If the game's code is too different, the mod does nothing and writes the reason to `scripts\TheThirdWheel.log`.
 
 Controls, features and credits are in the [README](https://github.com/NTFSynergy/the-third-wheel-sr3#readme).
