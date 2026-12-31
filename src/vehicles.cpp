@@ -7,6 +7,7 @@
 #include "MinHook.h"
 #include "cheats.h"
 #include "vehicles.h"
+#include "version_check.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -126,7 +127,7 @@ static void __fastcall FinishDetour(unsigned char* drop)
 
 bool PrepareVehicleCheat(float distance)
 {
-    if (!g_base || At<int>(g_base + DROP_RVA, D_STAGE) != 0) return false;
+    if (!g_base || !Works(Feature::Spawning) || At<int>(g_base + DROP_RVA, D_STAGE) != 0) return false;
     // Without the hook the game's own garage route still works.
     g_distance = g_originalFinish && distance >= 3.0f && distance <= 50.0f ? distance : 0.0f;
     return true;
@@ -312,28 +313,28 @@ static void __cdecl RepairDetour(void* car, float share, int maxHealth, int b, i
         At<int>(car, CAR_HEALTH), At<int>(car, CAR_MAX_HEALTH));
 }
 
+static MH_STATUS Hook(const char* name, unsigned rva, void* detour, void** original)
+{
+    void* target = g_base + rva;
+    MH_STATUS s = MH_CreateHook(target, detour, original);
+    if (s == MH_OK) s = MH_EnableHook(target);
+    Log("%s hook: %s", name, MH_StatusToString(s));
+    return s;
+}
+
 void StartVehicleHook(unsigned char* exeBase)
 {
     g_base = exeBase;
-    void* target = exeBase + FINISH_RVA;
-    MH_STATUS s = MH_CreateHook(target, (void*)&FinishDetour, (void**)&g_originalFinish);
-    if (s == MH_OK) s = MH_EnableHook(target);
-    if (s != MH_OK) g_originalFinish = nullptr;
-    Log("vehicle hook: %s", MH_StatusToString(s));
-    target = exeBase + SIMULATE_RVA;
-    s = MH_CreateHook(target, (void*)&SimulateDetour, (void**)&g_originalSimulate);
-    if (s == MH_OK) s = MH_EnableHook(target);
-    Log("top speed hook: %s", MH_StatusToString(s));
-    target = exeBase + DAMAGE_PART_RVA;
-    s = MH_CreateHook(target, (void*)&DamagePartDetour, (void**)&g_originalDamagePart);
-    if (s == MH_OK) s = MH_EnableHook(target);
-    Log("glass hook: %s", MH_StatusToString(s));
-    target = exeBase + SHATTER_RVA;
-    s = MH_CreateHook(target, (void*)&ShatterDetour, (void**)&g_originalShatter);
-    if (s == MH_OK) s = MH_EnableHook(target);
-    Log("window hook: %s", MH_StatusToString(s));
-    target = exeBase + REPAIR_RVA;
-    s = MH_CreateHook(target, (void*)&RepairDetour, (void**)&g_originalRepair);
-    if (s == MH_OK) s = MH_EnableHook(target);
-    Log("repair hook: %s", MH_StatusToString(s));
+    // Without it vehicles still go to the garage.
+    if (Works(Feature::Spawning)
+        && Hook("vehicle", FINISH_RVA, (void*)&FinishDetour, (void**)&g_originalFinish) != MH_OK) g_originalFinish = nullptr;
+    if (!Works(Feature::Driving)) return;
+    const MH_STATUS all[] = {
+        Hook("top speed", SIMULATE_RVA, (void*)&SimulateDetour, (void**)&g_originalSimulate),
+        Hook("glass", DAMAGE_PART_RVA, (void*)&DamagePartDetour, (void**)&g_originalDamagePart),
+        Hook("window", SHATTER_RVA, (void*)&ShatterDetour, (void**)&g_originalShatter),
+        Hook("repair", REPAIR_RVA, (void*)&RepairDetour, (void**)&g_originalRepair),
+    };
+    for (MH_STATUS s : all)
+        if (s != MH_OK) TurnOff(Feature::Driving, "A hook failed");
 }

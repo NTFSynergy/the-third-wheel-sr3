@@ -5,6 +5,7 @@
 #include <atomic>
 #include "MinHook.h"
 #include "timers.h"
+#include "version_check.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -347,11 +348,13 @@ static void Hook(const char* name, unsigned rva, void* detour, void** original)
     MH_STATUS s = MH_CreateHook(target, detour, original);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("%s hook: %s", name, MH_StatusToString(s));
+    if (s != MH_OK) TurnOff(Feature::Timers, "A hook failed");
 }
 
 void StartTimerHooks(unsigned char* exeBase)
 {
     g_base = exeBase;
+    if (!Works(Feature::Timers)) return;
     Hook("timer set", SET_RVA, (void*)&SetDetour, (void**)&g_originalSet);
     Hook("timer update", UPDATE_RVA, (void*)&UpdateDetour, (void**)&g_originalUpdate);
     Hook("clock left", CLOCK_LEFT_RVA, (void*)&ClockLeftDetour, (void**)&g_originalClockLeft);

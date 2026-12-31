@@ -4,6 +4,7 @@
 #include "bridge.h"
 #include "crime_hook.h"
 #include "throttle.h"
+#include "version_check.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -65,6 +66,7 @@ static void Hook(const char* name, unsigned rva, void* detour, void** original)
     MH_STATUS s = MH_CreateHook(target, detour, original);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("%s hook: %s", name, MH_StatusToString(s));
+    if (s != MH_OK) TurnOff(Feature::Notoriety, "A hook failed");
 }
 
 static bool __cdecl CheckCrime(const unsigned char* slot, float points, const int* entry)
@@ -97,6 +99,7 @@ __declspec(naked) static void CrimeDetour()
 void StartCrimeHook(unsigned char* exeBase)
 {
     g_exeBase = exeBase;
+    if (!Works(Feature::Notoriety)) return;
     Hook("crime", CRIME_RVA, (void*)&CrimeDetour, &g_originalCrime);
     Hook("set level", SET_LEVEL_RVA, (void*)&SetLevelDetour, (void**)&g_originalSetLevel);
     Hook("force level 1", FORCE_ONE_RVA, (void*)&ForceOneDetour, (void**)&g_originalForceOne);

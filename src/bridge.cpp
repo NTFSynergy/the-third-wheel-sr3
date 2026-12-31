@@ -14,6 +14,7 @@
 #include "timers.h"
 #include "upgrades.h"
 #include "vehicles.h"
+#include "version_check.h"
 #include "weapons.h"
 #include "world.h"
 
@@ -46,8 +47,31 @@ void PostCommand(Command c, int i, float f)
     g_queue.push_back({ c, i, f });
 }
 
+// What a command needs. The menu does not offer it when that is off, but the
+// remembered settings still ask for it at the start.
+static Feature Needs(Command c)
+{
+    switch (c) {
+    case Command::HaltNotorietyOn: case Command::HaltNotorietyOff:
+    case Command::SetNotoriety: return Feature::Notoriety;
+    case Command::FreezeTimersOn: case Command::FreezeTimersOff: return Feature::Timers;
+    case Command::ProtectAlliesOn: case Command::ProtectAlliesOff: return Feature::Allies;
+    case Command::World: case Command::StepTimeStage: return Feature::World;
+    case Command::Vehicle: return Feature::Driving;
+    case Command::Weapon: return Feature::FireRate;
+    case Command::RefillAmmo: case Command::GiveWeapon: return Feature::Armory;
+    case Command::DualWield: return Feature::DualWield;
+    case Command::Nitrous: case Command::NoRagdoll: case Command::CollectibleFinder: case Command::GoToCollectible:
+    case Command::RespectGain: case Command::RespectLevel: case Command::GetAllUpgrades:
+    case Command::ResetAllUpgrades: case Command::TakeOverDistrict: case Command::TakeOverCity: return Feature::Upgrades;
+    case Command::GiveVehicle: return Feature::ExtraVehicles;
+    default: return Feature::Core;
+    }
+}
+
 static void Execute(const Request& r, unsigned char* base)
 {
+    if (!Works(Needs(r.c))) return;
     switch (r.c) {
     case Command::HaltNotorietyOn:
         g_haltOn = true;
@@ -135,36 +159,42 @@ void RunTickBridge(unsigned char* exeBase)
     }
     g_tickStep = "player";
     RefreshPlayer(exeBase);
+    static bool checked = false;
+    if (!checked && GetCurrentPlayer()) {
+        checked = true;
+        CheckForLateClashes(exeBase);
+    }
     SuspendCheats(exeBase, coop);
-    if (coop && !g_coop && g_haltOn) exeBase[HALT_BYTE_RVA] = exeBase[HALT_FLAG_RVA];
+    if (coop && !g_coop && g_haltOn && Works(Feature::Notoriety)) exeBase[HALT_BYTE_RVA] = exeBase[HALT_FLAG_RVA];
     SuspendTimers(coop);
     SuspendProtection(coop);
     SuspendWorld(coop);
     g_tickStep = "protection";
-    UpdateProtection();
+    if (Works(Feature::Allies)) UpdateProtection();
     g_coop = coop;
-    UpdateVehicleCheat(); // before new requests
+    if (Works(Feature::Spawning)) UpdateVehicleCheat(); // before new requests
     g_tickStep = "menu command";
     for (const Request& r : pending) Execute(r, exeBase);
     g_tickStep = "cheats";
     ApplyCheats(exeBase);
     g_tickStep = "weapon list";
-    UpdateArmory(exeBase);
+    if (Works(Feature::Armory)) UpdateArmory(exeBase);
     g_tickStep = "dual wield";
-    UpdateDualWield(exeBase, coop);
+    if (Works(Feature::DualWield)) UpdateDualWield(exeBase, coop);
     g_tickStep = "vehicle list";
-    UpdateShowroom(exeBase);
+    if (Works(Feature::ExtraVehicles)) UpdateShowroom(exeBase);
     g_tickStep = "world";
-    UpdateWorld(exeBase);
+    if (Works(Feature::World)) UpdateWorld(exeBase);
     g_tickStep = "vehicle";
-    UpdateVehicle(coop);
+    if (Works(Feature::Driving)) UpdateVehicle(coop);
     g_tickStep = "weapon";
-    UpdateWeapon(coop);
+    if (Works(Feature::FireRate)) UpdateWeapon(coop);
     g_tickStep = "upgrades";
-    UpdateUpgrades(coop);
+    if (Works(Feature::Upgrades)) UpdateUpgrades(coop);
     g_tickStep = "teleport";
-    UpdateTeleport(exeBase, coop);
+    if (Works(Feature::Teleport)) UpdateTeleport(exeBase, coop);
 
+    if (!Works(Feature::Notoriety)) return;
     // The game writes the byte when its own halt ends, so reapply every tick.
     if (g_haltOn && !coop) exeBase[HALT_BYTE_RVA] = 1;
 

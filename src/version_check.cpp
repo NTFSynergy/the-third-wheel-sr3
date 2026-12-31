@@ -1,5 +1,6 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
+#include <atomic>
 #include <string.h>
 #include "version_check.h"
 
@@ -9,95 +10,112 @@ static const unsigned BASE = 0x00400000;
 
 // Five-byte instructions that name something this mod uses: one opcode byte, then
 // the target. Addresses have the image base in them.
-struct Probe { unsigned at; unsigned char opcode; unsigned target; };
+struct Probe { unsigned at; unsigned char opcode; unsigned target; unsigned features; };
+enum : unsigned { // what stops working when the instruction is another one
+    CORE = 1u << (int)Feature::Core, NOTORIETY = 1u << (int)Feature::Notoriety, TIMERS = 1u << (int)Feature::Timers,
+    ALLIES = 1u << (int)Feature::Allies, WORLD = 1u << (int)Feature::World, SPAWNING = 1u << (int)Feature::Spawning,
+    DRIVING = 1u << (int)Feature::Driving, FIRE_RATE = 1u << (int)Feature::FireRate, ARMORY = 1u << (int)Feature::Armory,
+    DUAL_WIELD = 1u << (int)Feature::DualWield, EXTRA = 1u << (int)Feature::ExtraVehicles,
+    UPGRADES = 1u << (int)Feature::Upgrades, TELEPORT = 1u << (int)Feature::Teleport,
+};
 static const unsigned char CALL = 0xE8; // relative
 static const unsigned char PUSH = 0x68, LOAD_AL = 0xA0, LOAD_EAX = 0xA1, STORE_AL = 0xA2,
                            SET_EAX = 0xB8, FLOAT_1 = 0x0D, // xmm1
-                           SET_ECX = 0xB9, SET_EDI = 0xBF;
+                           SET_ECX = 0xB9, SET_ESI = 0xBE, SET_EDI = 0xBF;
 static const Probe PROBES[] = {
-    { 0x006F8812, PUSH,     0x048FE788 }, // cheat flags
-    { 0x006FA93B, PUSH,     0x048FE778 }, // number of cheats
-    { 0x006F7150, LOAD_AL,  0x048FE774 }, // cheated mark
-    { 0x006FA475, STORE_AL, 0x048FE775 }, // co-op
-    { 0x007EC356, SET_ECX,  0x05AF0AC8 }, // timer update: finished callbacks
-    { 0x0086AE4F, CALL,     0x0087AA60 }, // game clock, time left
-    { 0x0086AD91, LOAD_EAX, 0x05EFD634 }, // second game time
-    { 0x0060620F, CALL,     0x00DA23C0 }, // stamp expired
-    { 0x00606DFE, CALL,     0x00DA23F0 }, // stamp, time left
-    { 0x00DA2310, LOAD_EAX, 0x04729004 }, // time for stamps
-    { 0x00A4E83A, CALL,     0x00E02050 }, // hud_timer_set in scripts
-    { 0x006CFD03, SET_ECX,  0x012F6648 }, // mission warning timer
-    { 0x00642D96, CALL,     0x0086AEE0 }, // trail blazing: out of time?
-    { 0x00663B53, CALL,     0x0086AEE0 }, // mayhem: out of time?
-    { 0x0065F029, CALL,     0x0086AEE0 }, // snatch: out of time?
-    { 0x0062BD62, CALL,     0x0047EE60 }, // guardian angel: object from handle
-    { 0x0062BD5D, SET_ECX,  0x0584A928 }, // table of objects, for the same
-    { 0x0062BD91, CALL,     0x00852A40 }, // object being deleted
-    { 0x006385F7, CALL,     0x0096E960 }, // heli assault homies: dead?
-    { 0x00634E44, CALL,     0x005F2980 }, // heli assault car
-    { 0x0090F7E4, STORE_AL, 0x0130CACA }, // police patrols
-    { 0x0090F7F4, STORE_AL, 0x0130CADC }, // gang patrols
-    { 0x00DBDE29, FLOAT_1,  0x0473232C }, // game speed
-    { 0x007D0FC5, SET_EAX,  0x01302000 }, // map waypoint
-    { 0x00A6026A, CALL,     0x009E1740 }, // teleport the player
-    { 0x007D3960, CALL,     0x00A1DD40 }, // closest point of a road
-    { 0x00AC0B0D, CALL,     0x00A857D0 }, // one step of a vehicle
-    { 0x00A62547, CALL,     0x00ABAC20 }, // engine power
-    { 0x009CF9A0, CALL,     0x00941300 }, // current weapon, in the code that fires
-    { 0x009D08B8, CALL,     0x009BC6C0 }, // heat after a shot, there too
-    { 0x0090D9D3, CALL,     0x0090F900 }, // wanted cars
-    { 0x0090BA86, CALL,     0x0090F680 }, // wanted pedestrians
-    { 0x007ECAA8, CALL,     0x007EA000 }, // set timer
-    { 0x006081E0, SET_EDI,  0x048AC510 }, // notoriety slots
-    { 0x006FA3BE, LOAD_EAX, 0x012F8398 }, // vehicle cheat state
-    { 0x006FA1C5, LOAD_EAX, 0x011414D8 }, // null handle
-    { 0x00606785, CALL,     0x00605F40 }, // crime to notoriety
-    { 0x00608445, CALL,     0x006069C0 }, // set notoriety level
-    { 0x006F7CBF, CALL,     0x004821F0 }, // owns DLC
-    { 0x00606613, CALL,     0x009D99C0 }, // get player
-    { 0x005A0EC1, CALL,     0x005A0D00 }, // set lighting stage
-    { 0x006F8A44, CALL,     0x008491C0 }, // game texts
-    { 0x006FA3EC, CALL,     0x006FA150 }, // vehicle cheat, last step
-    { 0x00608706, CALL,     0x004DBC90 }, // find vehicle
-    { 0x0063F320, CALL,     0x00A866A0 }, // move vehicle
-    { 0x00A9A8D9, CALL,     0x00A8EF20 }, // damage a part of a vehicle
-    { 0x008AB5B9, CALL,     0x00A8BF00 }, // break a window
-    { 0x009B925C, CALL,     0x004A0660 }, // playing an action, asked before a shot
-    { 0x009BC62D, CALL,     0x009BC540 }, // last check before a shot
-    { 0x009BC55B, CALL,     0x00986F70 }, // weapon out
-    { 0x009BC57A, CALL,     0x009B9750 }, // weapon raised
-    { 0x00A87B9F, CALL,     0x00A8BF00 }, // break the window of a part that comes off
-    { 0x00A8DE79, CALL,     0x00A8BF00 }, // and of the parts on it
-    { 0x0097D88A, CALL,     0x00507100 }, // party of a human
-    { 0x0097D8D9, CALL,     0x00507040 }, // next follower
-    { 0x00600633, CALL,     0x00600260 }, // dual wield
-    { 0x00600624, CALL,     0x005FD0C0 }, // dual wield bought
-    { 0x0071CA84, LOAD_EAX, 0x04929C9C }, // number of upgrades
-    { 0x0071B324, LOAD_EAX, 0x04929690 }, // number of upgrades to give
-    { 0x0071EABF, CALL,     0x0071E780 }, // give an upgrade
-    { 0x0071C60E, CALL,     0x0060DD30 }, // level of an upgrade
-    { 0x006F675D, CALL,     0x009E1960 }, // add respect
-    { 0x009E1AC1, CALL,     0x0060DC30 }, // number of respect levels
-    { 0x007CEF95, CALL,     0x0060DC40 }, // respect for the levels below
-    { 0x0071E675, CALL,     0x00AB5DC0 }, // nitrous
-    { 0x0071E56D, CALL,     0x009DAE90 }, // no ragdoll
-    { 0x00600312, CALL,     0x005FF6E0 }, // equip slot
-    { 0x0066A414, CALL,     0x00AC0970 }, // vehicle type
-    { 0x006F780D, CALL,     0x006F74C0 }, // vehicle cheat
-    { 0x006F69C8, CALL,     0x00B800B0 }, // weapon cheat: weapon from name
-    { 0x006F6A1E, CALL,     0x005FE0D0 }, // weapon in a slot
-    { 0x006F6A3B, CALL,     0x009BF4D0 }, // missing ammo
-    { 0x006F6A46, CALL,     0x009BF1E0 }, // add ammo
-    { 0x00625073, CALL,     0x005FD4F0 }, // grenades in a slot
-    { 0x005ED314, STORE_AL, 0x012F0B44 }, // new weapons go to the crib
-    { 0x00B823F0, LOAD_EAX, 0x05CE227C }, // weapon types
-    { 0x00B823B4, LOAD_EAX, 0x05CE2280 }, // number of them
-    { 0x006F9DB4, CALL,     0x00A9E9F0 }, // repair vehicle
-    { 0x00A637F7, CALL,     0x00A86930 }, // hide vehicle
-    { 0x006F977E, CALL,     0x00852800 }, // mark object
-    { 0x005F7F0E, CALL,     0x00BBA530 }, // release assets
+    { 0x006F8812, PUSH, 0x048FE788, CORE }, // cheat flags
+    { 0x006FA93B, PUSH, 0x048FE778, CORE }, // number of cheats
+    { 0x006F7150, LOAD_AL, 0x048FE774, CORE }, // cheated mark
+    { 0x006FA475, STORE_AL, 0x048FE775, CORE }, // co-op
+    { 0x007EC356, SET_ECX, 0x05AF0AC8, TIMERS }, // timer update: finished callbacks
+    { 0x0086AE4F, CALL, 0x0087AA60, TIMERS }, // game clock, time left
+    { 0x0086AD91, LOAD_EAX, 0x05EFD634, TIMERS }, // second game time
+    { 0x0060620F, CALL, 0x00DA23C0, TIMERS }, // stamp expired
+    { 0x00606DFE, CALL, 0x00DA23F0, TIMERS }, // stamp, time left
+    { 0x00DA2310, LOAD_EAX, 0x04729004, TIMERS | FIRE_RATE }, // time for stamps
+    { 0x00A4E83A, CALL, 0x00E02050, TIMERS }, // hud_timer_set in scripts
+    { 0x006CFD03, SET_ECX, 0x012F6648, TIMERS }, // mission warning timer
+    { 0x00642D96, CALL, 0x0086AEE0, TIMERS }, // trail blazing: out of time?
+    { 0x00663B53, CALL, 0x0086AEE0, TIMERS }, // mayhem: out of time?
+    { 0x0065F029, CALL, 0x0086AEE0, TIMERS }, // snatch: out of time?
+    { 0x0062BD62, CALL, 0x0047EE60, CORE }, // guardian angel: object from handle
+    { 0x0062BD5D, SET_ECX, 0x0584A928, CORE }, // table of objects, for the same
+    { 0x0062BD91, CALL, 0x00852A40, CORE }, // object being deleted
+    { 0x006385F7, CALL, 0x0096E960, ALLIES }, // heli assault homies: dead?
+    { 0x00634E44, CALL, 0x005F2980, ALLIES }, // heli assault car
+    { 0x0090F7E4, STORE_AL, 0x0130CACA, WORLD }, // police patrols
+    { 0x0090F7F4, STORE_AL, 0x0130CADC, WORLD }, // gang patrols
+    { 0x00DBDE29, FLOAT_1, 0x0473232C, WORLD }, // game speed
+    { 0x007D0FC5, SET_EAX, 0x01302000, TELEPORT }, // map waypoint
+    { 0x00A6026A, CALL, 0x009E1740, TELEPORT }, // teleport the player
+    { 0x007D3960, CALL, 0x00A1DD40, TELEPORT }, // closest point of a road
+    { 0x00AC0B0D, CALL, 0x00A857D0, DRIVING }, // one step of a vehicle
+    { 0x00A62547, CALL, 0x00ABAC20, DRIVING }, // engine power
+    { 0x009CF9A0, CALL, 0x00941300, FIRE_RATE }, // current weapon, in the code that fires
+    { 0x009D08B8, CALL, 0x009BC6C0, FIRE_RATE }, // heat after a shot, there too
+    { 0x0090D9D3, CALL, 0x0090F900, WORLD }, // wanted cars
+    { 0x0090BA86, CALL, 0x0090F680, WORLD }, // wanted pedestrians
+    { 0x007ECAA8, CALL, 0x007EA000, TIMERS }, // set timer
+    { 0x006081E0, SET_EDI, 0x048AC510, NOTORIETY }, // notoriety slots
+    { 0x006FA3BE, LOAD_EAX, 0x012F8398, SPAWNING }, // vehicle cheat state
+    { 0x006FA1C5, LOAD_EAX, 0x011414D8, SPAWNING }, // null handle
+    { 0x00606785, CALL, 0x00605F40, NOTORIETY }, // crime to notoriety
+    { 0x00608445, CALL, 0x006069C0, NOTORIETY }, // set notoriety level
+    { 0x006F7CBF, CALL, 0x004821F0, CORE }, // owns DLC
+    { 0x00606613, CALL, 0x009D99C0, CORE }, // get player
+    { 0x005A0EC1, CALL, 0x005A0D00, WORLD }, // set lighting stage
+    { 0x006F8A44, CALL, 0x008491C0, CORE }, // game texts
+    { 0x006FA3EC, CALL, 0x006FA150, SPAWNING }, // vehicle cheat, last step
+    { 0x00608706, CALL, 0x004DBC90, SPAWNING | DRIVING | TELEPORT }, // find vehicle
+    { 0x0063F320, CALL, 0x00A866A0, SPAWNING | TELEPORT }, // move vehicle
+    { 0x00A9A8D9, CALL, 0x00A8EF20, DRIVING }, // damage a part of a vehicle
+    { 0x008AB5B9, CALL, 0x00A8BF00, DRIVING }, // break a window
+    { 0x009B925C, CALL, 0x004A0660, FIRE_RATE }, // playing an action, asked before a shot
+    { 0x009BC62D, CALL, 0x009BC540, FIRE_RATE }, // last check before a shot
+    { 0x009BC55B, CALL, 0x00986F70, FIRE_RATE }, // weapon out
+    { 0x009BC57A, CALL, 0x009B9750, FIRE_RATE }, // weapon raised
+    { 0x00A87B9F, CALL, 0x00A8BF00, DRIVING }, // break the window of a part that comes off
+    { 0x00A8DE79, CALL, 0x00A8BF00, DRIVING }, // and of the parts on it
+    { 0x0097D88A, CALL, 0x00507100, ALLIES }, // party of a human
+    { 0x0097D8D9, CALL, 0x00507040, ALLIES }, // next follower
+    { 0x00600633, CALL, 0x00600260, DUAL_WIELD }, // dual wield
+    { 0x00600624, CALL, 0x005FD0C0, DUAL_WIELD }, // dual wield bought
+    { 0x0071CA84, LOAD_EAX, 0x04929C9C, UPGRADES }, // number of upgrades
+    { 0x0071B324, LOAD_EAX, 0x04929690, UPGRADES }, // number of upgrades to give
+    { 0x0071EABF, CALL, 0x0071E780, UPGRADES }, // give an upgrade
+    { 0x0071C60E, CALL, 0x0060DD30, UPGRADES }, // level of an upgrade
+    { 0x006F675D, CALL, 0x009E1960, UPGRADES }, // add respect
+    { 0x009E1AC1, CALL, 0x0060DC30, UPGRADES }, // number of respect levels
+    { 0x007CEF95, CALL, 0x0060DC40, UPGRADES }, // respect for the levels below
+    { 0x0071E675, CALL, 0x00AB5DC0, UPGRADES }, // nitrous
+    { 0x0071E56D, CALL, 0x009DAE90, UPGRADES }, // no ragdoll
+    { 0x00600312, CALL, 0x005FF6E0, DUAL_WIELD }, // equip slot
+    { 0x0066A414, CALL, 0x00AC0970, EXTRA }, // vehicle type
+    { 0x006F780D, CALL, 0x006F74C0, EXTRA }, // vehicle cheat
+    { 0x006F69C8, CALL, 0x00B800B0, ARMORY }, // weapon cheat: weapon from name
+    { 0x006F6A1E, CALL, 0x005FE0D0, ARMORY | DUAL_WIELD }, // weapon in a slot
+    { 0x006F6A3B, CALL, 0x009BF4D0, ARMORY }, // missing ammo
+    { 0x006F6A46, CALL, 0x009BF1E0, ARMORY }, // add ammo
+    { 0x00625073, CALL, 0x005FD4F0, ARMORY }, // grenades in a slot
+    { 0x005ED314, STORE_AL, 0x012F0B44, ARMORY }, // new weapons go to the crib
+    { 0x00B823F0, LOAD_EAX, 0x05CE227C, ARMORY }, // weapon types
+    { 0x00B823B4, LOAD_EAX, 0x05CE2280, ARMORY }, // number of them
+    { 0x006F9DB4, CALL, 0x00A9E9F0, DRIVING }, // repair vehicle
+    { 0x00A637F7, CALL, 0x00A86930, SPAWNING }, // hide vehicle
+    { 0x006F977E, CALL, 0x00852800, SPAWNING }, // mark object
+    { 0x005F7F0E, CALL, 0x00BBA530, SPAWNING }, // release assets
+    { 0x005FE1F4, CALL, 0x005FD3A0, DUAL_WIELD }, // weapon in hand
+    { 0x0071A5F0, LOAD_EAX, 0x04929CD4, UPGRADES }, // the entry of nitrous
+    { 0x009DCF48, LOAD_AL, 0x05A423BB, UPGRADES }, // no ragdoll
+    { 0x005E8A25, SET_ECX, 0x048A74B0, UPGRADES }, // number of collectibles of a kind
+    { 0x007EA141, SET_ESI, 0x056BDBD8, TIMERS }, // timers on the screen
+    { 0x0086AE26, LOAD_EAX, 0x05EFD630, TIMERS }, // game time
+    { 0x006CDF30, LOAD_EAX, 0x048CF8FC, TIMERS }, // mission warning on the screen
+    { 0x00814F97, CALL, 0x00E02240, TIMERS }, // type of a script value
+    { 0x00814EA1, CALL, 0x00E02410, TIMERS }, // text of a script value
+    { 0x004DBCA7, PUSH, 0x06634924, ALLIES | UPGRADES }, // filter for objects
 };
-static const Probe CHEAT_TABLE = { 0x006FA940, PUSH, 0x048FE7C8 }; // may be moved, see CheatTable
+static const Probe CHEAT_TABLE = { 0x006FA940, PUSH, 0x048FE7C8, CORE }; // may be moved, see CheatTable
 static const unsigned LAST_ADDRESS = 0x05EFE000; // everything used lies below this
 
 static bool Matches(const unsigned char* exeBase, const Probe& p)
@@ -131,6 +149,45 @@ static const char* IsLoaded(const char* module)
     return GetModuleHandleA(module) ? "yes" : "no";
 }
 
+// ---- Clashes with other mods ----
+
+static const int PROBE_COUNT = sizeof(PROBES) / sizeof(PROBES[0]);
+static const int MANY = PROBE_COUNT / 4; // more wrong than this: another version, not another mod
+static std::atomic<unsigned> g_off(0);   // bits as in Probe::features
+
+bool Works(Feature f) { return !(g_off & (1u << (int)f)); }
+
+void TurnOff(Feature f, const char* why)
+{
+    static const char* const NAMES[] = { "the basics", "notoriety", "freeze timers", "protect allies", "world settings",
+        "spawning vehicles", "driving", "fire rate and overheating", "weapon list and ammo", "dual wield",
+        "vehicles without a cheat", "upgrades, respect and collectibles", "teleport" };
+    static_assert(sizeof(NAMES) / sizeof(NAMES[0]) == (int)Feature::Count, "one name per feature");
+    if (f >= Feature::Count) return;
+    const unsigned bit = 1u << (int)f;
+    if (!(g_off.fetch_or(bit) & bit)) Log("switched off: %s. %s", NAMES[(int)f], why);
+}
+
+static void LogClash(const unsigned char* exeBase, const Probe& p)
+{
+    const unsigned char* c = exeBase + (p.at - BASE);
+    Log("changed by another mod: 0x%08X is %02X %02X %02X %02X %02X", p.at, c[0], c[1], c[2], c[3], c[4]);
+    for (int f = 1; f < (int)Feature::Count; ++f)
+        if (p.features & (1u << f)) TurnOff((Feature)f, "Another mod changed the same part of the game");
+}
+
+void CheckForLateClashes(unsigned char* exeBase)
+{
+    for (const Probe& p : PROBES) {
+        if (Matches(exeBase, p)) continue;
+        bool known = true;
+        for (int f = 1; f < (int)Feature::Count; ++f)
+            if (p.features & (1u << f)) known = known && !Works((Feature)f);
+        // The basics worked at the start and stay on, as before.
+        if (!known || (p.features & CORE)) LogClash(exeBase, p);
+    }
+}
+
 bool IsKnownGame(unsigned char* exeBase)
 {
     const IMAGE_DOS_HEADER* dos = (const IMAGE_DOS_HEADER*)exeBase;
@@ -140,26 +197,36 @@ bool IsKnownGame(unsigned char* exeBase)
         Log("this is not the supported game exe, not starting (size 0x%X)", size);
         return false;
     }
-    // Copy protection may still be unpacking the code, so give it some time.
+    // Copy protection may still be unpacking the code, so give it some time. A clash with
+    // another mod stays as it is, so do not wait for that one longer than needed.
+    static const int SAME = 30;
     const Probe* wrong = nullptr;
-    int failed = 0;
+    int failed = 0, before = -1, same = 0;
     for (int attempt = 0; attempt < 100; ++attempt) {
-        failed = 0;
-        for (const Probe& p : PROBES)
-            if (!Matches(exeBase, p)) { if (!failed++) wrong = &p; }
-        if (!CheatTable(exeBase) && !failed++) wrong = &CHEAT_TABLE;
-        if (!failed) {
+        bool core = CheatTable(exeBase) != nullptr;
+        wrong = core ? nullptr : &CHEAT_TABLE;
+        failed = core ? 0 : 1;
+        for (const Probe& p : PROBES) {
+            if (Matches(exeBase, p)) continue;
+            if (!failed++) wrong = &p;
+            if (p.features & CORE) core = false;
+        }
+        same = failed == before ? same + 1 : 0;
+        before = failed;
+        if (!failed || (core && failed <= MANY && same >= SAME)) {
             Log("cheat table %s; Limit Adjuster: %s, Packfile Loader: %s",
                 CheatTable(exeBase) == exeBase + (CHEAT_TABLE.target - BASE) ? "in its usual place"
                 : "moved by another mod", IsLoaded("LimitAdjuster.asi"), IsLoaded("PackfileLoader.asi"));
+            for (const Probe& p : PROBES)
+                if (!Matches(exeBase, p)) LogClash(exeBase, p);
             return true;
         }
         Sleep(100);
     }
     const unsigned char* c = exeBase + (wrong->at - BASE);
-    Log("this game version is not supported, not starting: %d of %d checks failed, first at"
+    Log("this game version is not supported, or another mod changed the basics, not starting: %d of %d checks failed, first at"
         " 0x%08X: %02X %02X %02X %02X %02X (exe built 0x%08X, size 0x%X)", failed,
-        (int)(sizeof(PROBES) / sizeof(PROBES[0])) + 1, wrong->at, c[0], c[1], c[2], c[3], c[4],
+        PROBE_COUNT + 1, wrong->at, c[0], c[1], c[2], c[3], c[4],
         nt->FileHeader.TimeDateStamp, size);
     return false;
 }

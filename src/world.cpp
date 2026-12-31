@@ -1,5 +1,6 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include "MinHook.h"
+#include "version_check.h"
 #include "world.h"
 
 void Log(const char* fmt, ...); // main.cpp
@@ -67,10 +68,12 @@ static void Hook(const char* name, void* target, void* detour, void** original)
     MH_STATUS s = MH_CreateHook(target, detour, original);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("%s hook: %s", name, MH_StatusToString(s));
+    if (s != MH_OK) TurnOff(Feature::World, "A hook failed");
 }
 
 void StartWorldHooks(unsigned char* exeBase)
 {
+    if (!Works(Feature::World)) return;
     Hook("traffic", exeBase + WANTED_CARS_RVA, (void*)&WantedCarsDetour, (void**)&g_originalWantedCars);
     Hook("pedestrians", exeBase + WANTED_PEDS_RVA, (void*)&WantedPedsDetour, (void**)&g_originalWantedPeds);
 }

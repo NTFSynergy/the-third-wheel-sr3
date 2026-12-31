@@ -18,6 +18,8 @@ Respect, upgrades and takeovers change your progress in the save for good, but d
 ### Changed
 - Clearer names in the menu: No flat tyres (was Strong tyres), Resist flipping (No flipping), Smash other cars (Smash), Pedestrian type (Pedestrians), Crowd size (Crowds), No new notoriety (Halt gain), Weapon set (All weapons), Add respect (Respect), Spawn distance (Distance), Saved places (Choosing a place), Clear all notoriety (Clear all). More rows explain what they do.
 
+- If another mod changed a part of the game that this one needs, only the features that need it are switched off and say "Clash" in the menu. Before, the whole mod did not start.
+
 ### Works on GOG
 The GOG version works, confirmed by a player.
 
@@ -33,6 +35,6 @@ The GOG version works, confirmed by a player.
 2. Copy the `scripts` folder from `TheThirdWheel.zip` next to the game exe. Replace the old files; your settings stay.
 3. Start the game in DirectX 11 mode and press Insert, or L3 + R3 on a controller.
 
-Works with the Steam version. If the game's code is different, the mod does nothing and writes the reason to `scripts\TheThirdWheel.log`.
+Works with the Steam version. If the game's code is too different, the mod does nothing and writes the reason to `scripts\TheThirdWheel.log`.
 
 Controls, features and credits are in the [README](https://github.com/NTFSynergy/the-third-wheel-sr3#readme).

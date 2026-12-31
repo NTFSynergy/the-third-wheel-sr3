@@ -30,6 +30,10 @@ From 0.12.0 on it works with MadeOfPuddin's
 1.0.2 and 1.1.0). You do not need them. Cheats, weapons and vehicles that mods add to the game's cheat table should show up
 in the menu too; that has not been tried with such a mod yet.
 
+If another mod changed a part of the game that this one needs, only the features that need it are
+switched off. They say "Clash" in the menu, and `scripts\TheThirdWheel.log` says what was changed.
+If the basics were changed, the mod does not start.
+
 ## Install
 
 1. Put the 32-bit `dinput8.dll` of the

@@ -9,6 +9,7 @@
 #include "teleport.h"
 #include "upgrades.h"
 #include "vehicles.h"
+#include "version_check.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -237,10 +238,12 @@ static void __cdecl AddRespectDetour(void* player, int points, int why)
 void StartUpgradeHook(unsigned char* exeBase)
 {
     g_base = exeBase;
+    if (!Works(Feature::Upgrades)) return;
     void* target = exeBase + ADD_RESPECT_RVA;
     MH_STATUS s = MH_CreateHook(target, (void*)&AddRespectDetour, (void**)&g_originalAdd);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("respect hook: %s", MH_StatusToString(s));
+    if (s != MH_OK) TurnOff(Feature::Upgrades, "A hook failed");
 }
 
 void SetRespectGain(float factor)

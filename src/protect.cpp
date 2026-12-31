@@ -5,6 +5,7 @@
 #include "MinHook.h"
 #include "cheats.h"
 #include "protect.h"
+#include "version_check.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -198,11 +199,13 @@ static void Hook(const char* name, unsigned rva, void* detour, void** original)
     MH_STATUS s = MH_CreateHook(target, detour, original);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("%s hook: %s", name, MH_StatusToString(s));
+    if (s != MH_OK) TurnOff(Feature::Allies, "A hook failed");
 }
 
 void StartProtectHooks(unsigned char* exeBase)
 {
-    g_base = exeBase;
+    g_base = exeBase; // also for ObjectFromHandle()
+    if (!Works(Feature::Allies)) return;
     Hook("heli car", HELI_CAR_RVA, (void*)&HeliCarDetour, (void**)&g_originalHeliCar);
     Hook("heli homies", HELI_HOMIES_RVA, (void*)&HeliHomiesDetour, (void**)&g_originalHeliHomies);
     Hook("guardian angel", ANGEL_RVA, (void*)&AngelDetour, (void**)&g_originalAngel);

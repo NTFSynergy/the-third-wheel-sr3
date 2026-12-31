@@ -2,6 +2,7 @@
 #include <windows.h>
 #include "MinHook.h"
 #include "cheats.h"
+#include "version_check.h"
 #include "weapons.h"
 
 void Log(const char* fmt, ...); // main.cpp
@@ -272,12 +273,15 @@ void UpdateWeapon(bool coop)
 void StartWeaponHook(unsigned char* exeBase)
 {
     g_base = exeBase;
+    if (!Works(Feature::FireRate)) return;
     void* target = exeBase + FIRE_RVA;
     MH_STATUS s = MH_CreateHook(target, (void*)&FireDetour, &g_originalFire);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("fire hook: %s", MH_StatusToString(s));
+    if (s != MH_OK) TurnOff(Feature::FireRate, "A hook failed");
     target = exeBase + AIMED_RVA;
     s = MH_CreateHook(target, (void*)&AimedDetour, &g_originalAimed);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("aim hook: %s", MH_StatusToString(s));
+    if (s != MH_OK) TurnOff(Feature::FireRate, "A hook failed");
 }
