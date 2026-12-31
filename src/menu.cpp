@@ -15,6 +15,7 @@
 #include "menu_font.h"
 #include "pad.h"
 #include "settings.h"
+#include "homies.h"
 #include "showroom.h"
 #include "teleport.h"
 #include "upgrades.h"
@@ -79,9 +80,9 @@ static bool Pressed(int key, bool focused, bool repeat = false)
 
 // ---- List of rows. One section is drawn per frame. ----
 
-enum Section { PLAYER, WEAPONS, VEHICLES, WORLD, TELEPORT, NOTORIETY, SECTIONS };
+enum Section { PLAYER, WEAPONS, VEHICLES, HOMIES, WORLD, TELEPORT, NOTORIETY, SECTIONS };
 static const char* const SECTION_NAMES[SECTIONS] = {
-    "Player", "Weapons", "Vehicles", "World", "Teleport", "Notoriety"
+    "Player", "Weapons", "Vehicles", "Homies", "World", "Teleport", "Notoriety"
 };
 
 struct Action { int step; bool use; };
@@ -597,6 +598,31 @@ static void DrawVehicles(const std::vector<GameCheat>& cheats)
             PostCommand(Command::GiveVehicle, i, M.where == 0 ? (float)METRES[M.away] : 0.0f);
 }
 
+static void DrawHomies()
+{
+    const Need need(Feature::Homies);
+    if (!Works(Feature::Homies)) { Row("Homies", Kind::Push, "", false, NULL); return; }
+    const std::vector<Homie> homies = ReadHomies();
+    if (homies.empty()) return;
+    const Party party = ReadParty();
+    static char help[80];
+    snprintf(help, sizeof(help), "%d of %d follow you", party.now, party.limit);
+    if (Push("Send everybody home", "Send", help)) PostCommand(Command::SendAllHome);
+    static const char* const LIMIT_NAMES[] = { "As in game", "4", "6", "8", "10" };
+    static const int LIMIT[] = { 0, 4, 6, 8, 10 };
+    static int limit = 0;
+    if (Choice("Follower limit", limit, LIMIT_NAMES, 5, "The game allows 3. More has not been tried"))
+        PostCommand(Command::FollowerLimit, LIMIT[limit]);
+    for (int i = 0; i < (int)homies.size(); ++i)
+        if (homies[i].usable && Push(homies[i].label.c_str(), homies[i].here ? "Send" : "Call",
+                                     homies[i].here ? "Sends them home" : "Appears next to you and follows you"))
+            PostCommand(Command::CallHomie, i);
+    const std::vector<std::string> people = ReadPeople();
+    for (int i = 0; i < (int)people.size(); ++i)
+        if (!people[i].empty() && Push(people[i].c_str(), "Spawn", "Follows you. May look or act odd"))
+            PostCommand(Command::SpawnGuard, i);
+}
+
 // One of several factors of the game's own value.
 static void Factor(const char* name, WorldSetting which, const float* values, const char* const* names,
                    int count, const char* help)
@@ -988,6 +1014,7 @@ void DrawMenu(bool focused, const MenuArt& art)
     case PLAYER:    DrawPlayer(cheats); break;
     case WEAPONS:   DrawWeapons(cheats); break;
     case VEHICLES:  DrawVehicles(cheats); break;
+    case HOMIES:    DrawHomies(); break;
     case WORLD:     DrawWorld(cheats); break;
     case TELEPORT:  DrawTeleport(); break;
     case NOTORIETY: DrawNotoriety(); break;

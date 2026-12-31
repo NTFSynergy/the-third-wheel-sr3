@@ -17,6 +17,7 @@ enum : unsigned { // what stops working when the instruction is another one
     DRIVING = 1u << (int)Feature::Driving, FIRE_RATE = 1u << (int)Feature::FireRate, ARMORY = 1u << (int)Feature::Armory,
     DUAL_WIELD = 1u << (int)Feature::DualWield, EXTRA = 1u << (int)Feature::ExtraVehicles,
     UPGRADES = 1u << (int)Feature::Upgrades, TELEPORT = 1u << (int)Feature::Teleport,
+    HOMIES = 1u << (int)Feature::Homies,
 };
 static const unsigned char CALL = 0xE8; // relative
 static const unsigned char PUSH = 0x68, LOAD_AL = 0xA0, LOAD_EAX = 0xA1, STORE_AL = 0xA2,
@@ -41,7 +42,7 @@ static const Probe PROBES[] = {
     { 0x0062BD62, CALL, 0x0047EE60, CORE }, // guardian angel: object from handle
     { 0x0062BD5D, SET_ECX, 0x0584A928, CORE }, // table of objects, for the same
     { 0x0062BD91, CALL, 0x00852A40, CORE }, // object being deleted
-    { 0x006385F7, CALL, 0x0096E960, ALLIES }, // heli assault homies: dead?
+    { 0x006385F7, CALL, 0x0096E960, ALLIES | HOMIES }, // heli assault homies: dead?
     { 0x00634E44, CALL, 0x005F2980, ALLIES }, // heli assault car
     { 0x0090F7E4, STORE_AL, 0x0130CACA, WORLD }, // police patrols
     { 0x0090F7F4, STORE_AL, 0x0130CADC, WORLD }, // gang patrols
@@ -76,7 +77,7 @@ static const Probe PROBES[] = {
     { 0x009BC57A, CALL, 0x009B9750, FIRE_RATE }, // weapon raised
     { 0x00A87B9F, CALL, 0x00A8BF00, DRIVING }, // break the window of a part that comes off
     { 0x00A8DE79, CALL, 0x00A8BF00, DRIVING }, // and of the parts on it
-    { 0x0097D88A, CALL, 0x00507100, ALLIES }, // party of a human
+    { 0x0097D88A, CALL, 0x00507100, ALLIES | HOMIES }, // party of a human
     { 0x0097D8D9, CALL, 0x00507040, ALLIES }, // next follower
     { 0x00600633, CALL, 0x00600260, DUAL_WIELD }, // dual wield
     { 0x00600624, CALL, 0x005FD0C0, DUAL_WIELD }, // dual wield bought
@@ -104,6 +105,19 @@ static const Probe PROBES[] = {
     { 0x00A637F7, CALL, 0x00A86930, SPAWNING }, // hide vehicle
     { 0x006F977E, CALL, 0x00852800, SPAWNING }, // mark object
     { 0x005F7F0E, CALL, 0x00BBA530, SPAWNING }, // release assets
+    { 0x007E7EFE, CALL, 0x007E7BC0, HOMIES }, // homie_create: create one
+    { 0x007E7F12, CALL, 0x0097DF40, HOMIES }, // the same: join the player
+    { 0x0097DF83, CALL, 0x0097DBF0, HOMIES }, // how many may follow
+    { 0x0097DF8B, CALL, 0x0097D6D0, HOMIES }, // how many do
+    { 0x00A5F122, CALL, 0x009D8A50, HOMIES }, // leave the party
+    { 0x007E7140, CALL, 0x007E64F0, HOMIES }, // offered by the phone?
+    { 0x007E6513, CALL, 0x007E5240, HOMIES }, // blocked by a mission?
+    { 0x007E681C, CALL, 0x0094A140, HOMIES }, // set team
+    { 0x00A41CB3, CALL, 0x00852DF0, HOMIES }, // delete an object
+    { 0x007E72B5, CALL, 0x00848FE0, HOMIES }, // text from its hash
+    { 0x007E4AB0, LOAD_EAX, 0x056B4CD4, HOMIES }, // number of homies
+    { 0x007E5430, LOAD_EAX, 0x056B4CD8, HOMIES }, // of those in the first list
+    { 0x007E4F05, SET_EDI, 0x056B7700, HOMIES }, // second list
     { 0x005FE1F4, CALL, 0x005FD3A0, DUAL_WIELD }, // weapon in hand
     { 0x0071A5F0, LOAD_EAX, 0x04929CD4, UPGRADES }, // the entry of nitrous
     { 0x009DCF48, LOAD_AL, 0x05A423BB, UPGRADES }, // no ragdoll
@@ -161,7 +175,7 @@ void TurnOff(Feature f, const char* why)
 {
     static const char* const NAMES[] = { "the basics", "notoriety", "freeze timers", "protect allies", "world settings",
         "spawning vehicles", "driving", "fire rate and overheating", "weapon list and ammo", "dual wield",
-        "vehicles without a cheat", "upgrades, respect and collectibles", "teleport" };
+        "vehicles without a cheat", "upgrades, respect and collectibles", "teleport", "homies" };
     static_assert(sizeof(NAMES) / sizeof(NAMES[0]) == (int)Feature::Count, "one name per feature");
     if (f >= Feature::Count) return;
     const unsigned bit = 1u << (int)f;

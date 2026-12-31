@@ -28,6 +28,10 @@ enum class Command {
     GetAllUpgrades, ResetAllUpgrades,
     TakeOverDistrict, TakeOverCity,
     GiveVehicle,    // i = index in ReadShowroom(), f = as for GameCheatOn
+    CallHomie,      // i = index in ReadHomies(). Sends him home if he is here
+    SpawnGuard,     // i = index in ReadPeople()
+    SendAllHome,
+    FollowerLimit,  // i = number, 0 = as in the game
     AddCash,        // i = dollars
     StepTimeStage,  // i = 1 or -1
     GameCheatOn, GameCheatOff    // i = index in ReadGameCheats(), f = vehicle

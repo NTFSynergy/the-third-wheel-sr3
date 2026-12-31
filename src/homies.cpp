@@ -1,0 +1,294 @@
+// The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
+#include <windows.h>
+#include <mutex>
+#include <string.h>
+#include "cheats.h"
+#include "homies.h"
+#include "protect.h"
+#include "vehicles.h"
+
+void Log(const char* fmt, ...); // main.cpp
+
+static const unsigned BASE = 0x00400000;
+// The game still has its developers' command "homie_create" (0x007E7D90). This does the same.
+static const unsigned CREATE_RVA    = 0x007E7BC0 - BASE; // cdecl(homie, member, position, matrix), human or null
+static const unsigned JOIN_RVA      = 0x0097DF40 - BASE; // cdecl(leader, human, 0, 0, past the limit)
+static const unsigned LIMIT_RVA     = 0x0097DBF0 - BASE; // cdecl(leader)
+static const unsigned FOLLOWERS_RVA = 0x0097D6D0 - BASE; // cdecl(leader)
+static const unsigned PARTY_OF_RVA  = 0x00507100 - BASE; // cdecl(human), null without one
+static const unsigned LEAVE_RVA     = 0x009D8A50 - BASE; // cdecl(human, delete)
+static const unsigned CAN_CALL_RVA  = 0x007E64F0 - BASE; // cdecl(homie), by phone
+static const unsigned BLOCKED_RVA   = 0x007E5240 - BASE; // cdecl(homie), by the mission
+static const unsigned SET_TEAM_RVA  = 0x0094A140 - BASE; // thiscall(human, team*)
+static const unsigned DELETE_RVA    = 0x00852DF0 - BASE; // cdecl(object, 0, 0)
+static const unsigned TEXT_RVA      = 0x00848FE0 - BASE; // cdecl(hash)
+static const unsigned OWNS_DLC_RVA  = 0x004821F0 - BASE;
+static const unsigned IS_DEAD_RVA   = 0x0096E960 - BASE; // cdecl(human)
+
+// Two lists of homies. Other mods move the first one, so its place comes from the code.
+static const unsigned HOMIES_IN_CODE_RVA = 0x007E7F77 - BASE;
+static const unsigned HOMIES_TOTAL_RVA   = 0x056B4CD4 - BASE, HOMIES_FIRST_RVA = 0x056B4CD8 - BASE;
+static const unsigned HOMIES_SECOND_RVA  = 0x056B7700 - BASE;
+static const unsigned H_SIZE = 0x180, H_NAME = 0x00, H_NAME_SIZE = 0x1F, H_DLC = 0x24, H_SHOWN = 0x28;
+static const unsigned H_PEOPLE = 0x34, H_COUNT = 0x54, H_BODY = 0x78, H_STATE = 0xBC, H_FLAGS = 0xF1;
+static const int STATE_NONE = 0;
+
+// Everybody the game can create, from character.xtbl. Moved by other mods too.
+static const unsigned PEOPLE_IN_CODE_RVA = 0x00BE75F4 - BASE, PEOPLE_COUNT_RVA = 0x05EA4108 - BASE;
+static const unsigned C_SIZE = 0x54, C_NAME = 0x00, C_DEFINITION = 0x08, C_PERSONA = 0x28;
+
+static const unsigned O_HANDLE = 0x08, O_POSITION = 0x40, O_MATRIX = 0x4C; // any game object
+static const unsigned P_BITS = 0x1DA5, IS_HOMIE = 0x10, P_SPAWNER = 0x1DA8; // human
+static const unsigned V_RELEASE = 0x5C; // method of a spawner
+static const unsigned char SAINTS = 0;  // team, as the game gives homies
+
+template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)p + offset); }
+
+static unsigned char* g_base = nullptr;
+static std::mutex g_lock; // guards these three
+static std::vector<Homie>       g_homies;
+static std::vector<std::string> g_people;
+static Party                    g_party = {};
+
+static std::vector<bool> g_locked;  // called by us though not unlocked; index as in g_homies
+static int  g_wantedLimit = 0;      // 0 = the game's
+static bool g_loaded = false;
+
+namespace { struct Guard { unsigned handle[2]; }; }
+static std::vector<Guard> g_guards; // people created here who are not homies
+
+std::vector<Homie> ReadHomies() { std::lock_guard<std::mutex> guard(g_lock); return g_homies; }
+std::vector<std::string> ReadPeople() { std::lock_guard<std::mutex> guard(g_lock); return g_people; }
+Party ReadParty() { std::lock_guard<std::mutex> guard(g_lock); return g_party; }
+
+template <class R, class... A> static R Call(unsigned rva, A... args)
+{
+    return ((R (__cdecl*)(A...))(g_base + rva))(args...);
+}
+
+static unsigned char* HomieAt(int i)
+{
+    const int total = At<int>(g_base, HOMIES_TOTAL_RVA), first = At<int>(g_base, HOMIES_FIRST_RVA);
+    if (i < 0 || i >= total) return nullptr;
+    return i < first ? At<unsigned char*>(g_base, HOMIES_IN_CODE_RVA) + i * H_SIZE
+                     : g_base + HOMIES_SECOND_RVA + (i - first) * H_SIZE;
+}
+
+static unsigned char* PersonAt(int i)
+{
+    if (i < 0 || i >= At<int>(g_base, PEOPLE_COUNT_RVA)) return nullptr;
+    return At<unsigned char*>(g_base, PEOPLE_IN_CODE_RVA) + i * C_SIZE;
+}
+
+// The game reads both without checking.
+static bool Complete(unsigned char* person)
+{
+    return person && At<void*>(person, C_DEFINITION) && At<void*>(person, C_PERSONA);
+}
+
+static bool Alive(void* human) { return human && !Call<char>(IS_DEAD_RVA, human); }
+static void* BodyOf(unsigned char* homie) { return ObjectFromHandle(&At<unsigned>(homie, H_BODY)); }
+
+static bool Follows(void* player, void* human)
+{
+    static const unsigned P_PARTY = 0x994, NO_PARTY = 0xFF;
+    const unsigned char mine = At<unsigned char>(player, P_PARTY);
+    return human && mine != NO_PARTY && At<unsigned char>(human, P_PARTY) == mine && Call<void*>(PARTY_OF_RVA, player);
+}
+
+// ---- Lists ----
+
+static void Load()
+{
+    const int count = At<int>(g_base, HOMIES_TOTAL_RVA), people = At<int>(g_base, PEOPLE_COUNT_RVA);
+    if (count <= 0 || people <= 0) return;
+    g_loaded = true;
+    std::vector<Homie> homies;
+    for (int i = 0; i < count && i < 200; ++i) {
+        unsigned char* h = HomieAt(i);
+        Homie one = {};
+        one.name = std::string((char*)h + H_NAME, strnlen((char*)h + H_NAME, H_NAME_SIZE));
+        const int members = At<int>(h, H_COUNT);
+        const bool owned = Call<bool>(OWNS_DLC_RVA, (int)At<signed char>(h, H_DLC));
+        const wchar_t* shown = Call<const wchar_t*>(TEXT_RVA, At<unsigned>(h, H_SHOWN));
+        one.label = shown ? PlainText(shown) : std::string();
+        if (one.label.empty() || one.label[0] == '!') one.label = one.name;
+        one.usable = owned && members > 0 && Complete(At<unsigned char*>(h, H_PEOPLE));
+        Log("homie %d %s \"%s\": %d people, state %d, flags %02X %02X%s%s", i, one.name.c_str(), one.label.c_str(),
+            members, At<int>(h, H_STATE), h[H_FLAGS], h[H_FLAGS + 1],
+            Call<char>(CAN_CALL_RVA, (void*)h) ? "" : ", not by phone now", one.usable ? "" : ", left out");
+        homies.push_back(one);
+    }
+    std::vector<std::string> names;
+    std::string line;
+    int incomplete = 0;
+    for (int i = 0; i < people; ++i) {
+        unsigned char* p = PersonAt(i);
+        const char* name = At<const char*>(p, C_NAME);
+        const bool good = name && Complete(p);
+        incomplete += !good;
+        names.push_back(good ? std::string(name, strnlen(name, 64)) : std::string());
+        line += " " + (good ? names.back() : std::to_string(i) + "?");
+        if (line.size() > 150 || i == people - 1) { Log("people:%s", line.c_str()); line.clear(); }
+    }
+    Log("homies: %d, people: %d, %d of them not complete", (int)homies.size(), people, incomplete);
+    g_locked.assign(homies.size(), false);
+    std::lock_guard<std::mutex> guard(g_lock);
+    g_homies.swap(homies);
+    g_people.swap(names);
+}
+
+// ---- Creating and leaving ----
+
+// In front of the player and looking at him, as homie_create does. Next to his vehicle if he is in one.
+static void* Create(unsigned char* player, unsigned char* homie)
+{
+    unsigned handle[2];
+    const float* m = &At<float>(player, O_MATRIX); // right, up, forward
+    const float* p = &At<float>(player, O_POSITION);
+    const bool inside = GetCurrentVehicle(handle);
+    const float* way = inside ? m : m + 6;
+    const float far_ = inside ? 4.0f : 2.0f;
+    alignas(16) float at[4] = { p[0] + way[0] * far_, p[1] + way[1] * far_ + 0.3f, p[2] + way[2] * far_, 0.0f };
+    alignas(16) float matrix[12] = { -m[0], -m[1], -m[2], m[3], m[4], m[5], -m[6], -m[7], -m[8] };
+    return Call<void*>(CREATE_RVA, (void*)homie, 0, (float*)at, (float*)matrix);
+}
+
+static int Limit(void* player)
+{
+    const int game = Call<int>(LIMIT_RVA, player);
+    return g_wantedLimit > game ? g_wantedLimit : game;
+}
+
+static bool HasRoom(void* player, const char* who)
+{
+    const int now = Call<int>(FOLLOWERS_RVA, player), limit = Limit(player);
+    if (now < limit) return true;
+    Log("%s: no room, %d of %d follow already", who, now, limit);
+    return false;
+}
+
+static bool Join(void* player, void* human)
+{
+    const int past = g_wantedLimit > Call<int>(LIMIT_RVA, player);
+    return Call<char>(JOIN_RVA, player, human, 0, 0, past) != 0;
+}
+
+static void SetTeam(void* human)
+{
+    unsigned char team = SAINTS;
+    ((void (__thiscall*)(void*, unsigned char*))(g_base + SET_TEAM_RVA))(human, &team);
+}
+
+// Without this he would stay in the world for good, as somebody a mission needs.
+static void Release(void* human)
+{
+    void* spawner = At<void*>(human, P_SPAWNER);
+    if (!spawner) return;
+    typedef void (__thiscall *ReleaseFn)(void*);
+    At<ReleaseFn>(At<void*>(spawner, 0), V_RELEASE)(spawner);
+    Call<void>(DELETE_RVA, spawner, 0, 0);
+}
+
+void SetFollowerLimit(int limit)
+{
+    g_wantedLimit = limit;
+    Log("follower limit: %d (0 = as in the game)", limit);
+}
+
+void CallHomie(int index)
+{
+    unsigned char* player = GetCurrentPlayer();
+    unsigned char* homie = HomieAt(index);
+    if (!player || !homie || index >= (int)g_homies.size() || !g_homies[index].usable) return;
+    const char* name = g_homies[index].name.c_str();
+    void* body = BodyOf(homie);
+    if (body && Follows(player, body)) {
+        Call<void>(LEAVE_RVA, body, 0);
+        Log("homie %s: sent home, state now %d", name, At<int>(homie, H_STATE));
+        return;
+    }
+    if (Call<char>(BLOCKED_RVA, (void*)homie)) { Log("homie %s: not in this mission", name); return; }
+    if (!HasRoom(player, name)) return;
+    const int before = At<int>(homie, H_STATE);
+    const bool locked = before == STATE_NONE && !Call<char>(CAN_CALL_RVA, (void*)homie);
+    const bool again = Alive(body); // still walking away
+    if (!again) {
+        Log("homie %s: creating, state %d%s", name, before, locked ? ", not unlocked" : ""); // first, in case it crashes
+        body = Create(player, homie);
+    }
+    // The states are saved. With this one the phone does not offer him afterwards.
+    if (locked) {
+        g_locked[index] = true;
+        At<int>(homie, H_STATE) = STATE_NONE;
+    }
+    if (!body) { Log("homie %s: the game did not create him", name); return; }
+    SetTeam(body);
+    Log("homie %s: %s, state %d", name, Join(player, body) ? "follows" : "does NOT follow", At<int>(homie, H_STATE));
+}
+
+void SpawnGuard(int index)
+{
+    unsigned char* player = GetCurrentPlayer();
+    unsigned char* person = PersonAt(index);
+    if (!player || !Complete(person)) return;
+    const char* name = At<const char*>(person, C_NAME);
+    if (!HasRoom(player, name)) return;
+    // The game's function only looks at the record it gets, so it takes one that is in no list.
+    alignas(16) static unsigned char record[H_SIZE];
+    memset(record, 0, sizeof(record));
+    At<void*>(record, H_PEOPLE) = person;
+    At<int>(record, H_COUNT) = 1;
+    Log("person %s: creating", name);
+    void* body = Create(player, record);
+    if (!body) { Log("person %s: the game did not create them", name); return; }
+    At<unsigned char>(body, P_BITS) &= (unsigned char)~IS_HOMIE;
+    SetTeam(body);
+    g_guards.push_back({ { At<unsigned>(body, O_HANDLE), At<unsigned>(body, O_HANDLE + 4) } });
+    Log("person %s: %s", name, Join(player, body) ? "follows" : "does NOT follow");
+}
+
+void SendAllHome()
+{
+    unsigned char* player = GetCurrentPlayer();
+    if (!player) return;
+    int homies = 0, guards = 0;
+    for (int i = 0; HomieAt(i); ++i) {
+        void* body = BodyOf(HomieAt(i));
+        if (body && Follows(player, body)) { Call<void>(LEAVE_RVA, body, 0); ++homies; }
+    }
+    for (const Guard& g : g_guards) {
+        void* body = ObjectFromHandle(g.handle);
+        if (!body) continue;
+        if (Follows(player, body)) Call<void>(LEAVE_RVA, body, 0);
+        Release(body);
+        ++guards;
+    }
+    g_guards.clear();
+    Log("sent home: %d homies, %d others", homies, guards);
+}
+
+void StartHomies(unsigned char* exeBase) { g_base = exeBase; }
+
+void UpdateHomies(bool coop)
+{
+    unsigned char* player = GetCurrentPlayer();
+    if (!g_base || !player || coop) return;
+    if (!g_loaded) Load();
+    if (!g_loaded) return;
+    for (int i = 0; i < (int)g_locked.size(); ++i)
+        if (g_locked[i] && HomieAt(i)) At<int>(HomieAt(i), H_STATE) = STATE_NONE;
+    // Another save, or gone for another reason.
+    for (size_t i = 0; i < g_guards.size();)
+        if (Alive(ObjectFromHandle(g_guards[i].handle))) ++i;
+        else g_guards.erase(g_guards.begin() + i);
+    static ULONGLONG last = 0;
+    if (GetTickCount64() - last < 250) return;
+    last = GetTickCount64();
+    const Party party = { Call<int>(FOLLOWERS_RVA, (void*)player), Limit(player) };
+    std::vector<bool> here;
+    for (int i = 0; i < (int)g_homies.size(); ++i) here.push_back(HomieAt(i) && Follows(player, BodyOf(HomieAt(i))));
+    std::lock_guard<std::mutex> guard(g_lock);
+    g_party = party;
+    for (int i = 0; i < (int)g_homies.size(); ++i) g_homies[i].here = here[i];
+}

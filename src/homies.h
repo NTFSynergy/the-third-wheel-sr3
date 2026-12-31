@@ -1,0 +1,28 @@
+// The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
+#pragma once
+#include <string>
+#include <vector>
+
+// Calls homies without the phone, and creates other people who follow the player.
+
+struct Homie {
+    std::string name;  // from homies.xtbl
+    std::string label; // as the game shows it, or name
+    bool usable;       // false: DLC not installed, or nobody in it
+    bool here;         // follows the player
+};
+struct Party { int now, limit; };
+
+// Any thread.
+std::vector<Homie> ReadHomies();
+std::vector<std::string> ReadPeople(); // from character.xtbl, empty name: cannot be created
+Party ReadParty();
+
+void StartHomies(unsigned char* exeBase); // after StartProtectHooks()
+
+// Tick thread.
+void UpdateHomies(bool coop);   // every tick
+void CallHomie(int index);      // in ReadHomies(). Sends him home if he is here
+void SpawnGuard(int index);     // in ReadPeople()
+void SendAllHome();
+void SetFollowerLimit(int limit); // 0 = as in the game
