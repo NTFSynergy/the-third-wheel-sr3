@@ -123,6 +123,8 @@ bool ShouldBlockRaise(unsigned slot, int newLevel, const unsigned char* exeBase)
     return newLevel > level;
 }
 
+const char* g_tickStep = "";
+
 void RunTickBridge(unsigned char* exeBase)
 {
     const bool coop = exeBase[COOP_RVA] != 0;
@@ -131,24 +133,36 @@ void RunTickBridge(unsigned char* exeBase)
         std::lock_guard<std::mutex> guard(g_queueLock);
         pending.swap(g_queue);
     }
+    g_tickStep = "player";
     RefreshPlayer(exeBase);
     SuspendCheats(exeBase, coop);
     if (coop && !g_coop && g_haltOn) exeBase[HALT_BYTE_RVA] = exeBase[HALT_FLAG_RVA];
     SuspendTimers(coop);
     SuspendProtection(coop);
     SuspendWorld(coop);
+    g_tickStep = "protection";
     UpdateProtection();
     g_coop = coop;
     UpdateVehicleCheat(); // before new requests
+    g_tickStep = "menu command";
     for (const Request& r : pending) Execute(r, exeBase);
+    g_tickStep = "cheats";
     ApplyCheats(exeBase);
+    g_tickStep = "weapon list";
     UpdateArmory(exeBase);
+    g_tickStep = "dual wield";
     UpdateDualWield(exeBase, coop);
+    g_tickStep = "vehicle list";
     UpdateShowroom(exeBase);
+    g_tickStep = "world";
     UpdateWorld(exeBase);
+    g_tickStep = "vehicle";
     UpdateVehicle(coop);
+    g_tickStep = "weapon";
     UpdateWeapon(coop);
+    g_tickStep = "upgrades";
     UpdateUpgrades(coop);
+    g_tickStep = "teleport";
     UpdateTeleport(exeBase, coop);
 
     // The game writes the byte when its own halt ends, so reapply every tick.

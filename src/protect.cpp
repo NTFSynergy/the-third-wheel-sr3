@@ -51,7 +51,7 @@ struct Protected {
 };
 static std::vector<Protected> g_protected;
 
-static void* FromHandle(const unsigned* handle)
+void* ObjectFromHandle(const unsigned* handle)
 {
     typedef void* (__thiscall *FindFn)(void* table, const unsigned* handle, void* filter);
     typedef char (__cdecl *DeletedFn)(void*);
@@ -113,7 +113,7 @@ static void Protect(void* body, bool vehicle, const char* who)
 
 static void Release(const Protected& p)
 {
-    if (FromHandle(p.handle) == p.body) SetInvulnerable(p.body, p.vehicle, false);
+    if (ObjectFromHandle(p.handle) == p.body) SetInvulnerable(p.body, p.vehicle, false);
     Log("no longer protecting %p", p.body);
 }
 
@@ -127,7 +127,7 @@ static CheckFn     g_originalAngel = nullptr, g_originalTraffic = nullptr;
 static unsigned __fastcall HeliCarDetour(void* self, void* unused, void** text)
 {
     // The game already protects the driver itself.
-    if (Active()) Protect(BodyOf(FromHandle(&At<unsigned>(self, HELI_CAR))), true, "car");
+    if (Active()) Protect(BodyOf(ObjectFromHandle(&At<unsigned>(self, HELI_CAR))), true, "car");
     return g_originalHeliCar(self, unused, text);
 }
 
@@ -135,13 +135,13 @@ static unsigned __fastcall HeliHomiesDetour(void* self, void* unused, void** tex
 {
     const unsigned count = At<unsigned>(self, HELI_HOMIES_COUNT);
     for (unsigned i = 0; Active() && i < count && i < (HELI_HOMIES_COUNT - HELI_HOMIES) / 16; ++i)
-        Protect(BodyOf(FromHandle(&At<unsigned>(self, HELI_HOMIES + i * 16))), false, "homie");
+        Protect(BodyOf(ObjectFromHandle(&At<unsigned>(self, HELI_HOMIES + i * 16))), false, "homie");
     return g_originalHeliHomies(self, unused, text);
 }
 
 static unsigned __fastcall AngelDetour(void* self)
 {
-    if (Active()) Protect(BodyOf(FromHandle(&At<unsigned>(self, ANGEL_PERSON))), false, "person");
+    if (Active()) Protect(BodyOf(ObjectFromHandle(&At<unsigned>(self, ANGEL_PERSON))), false, "person");
     return g_originalAngel(self);
 }
 

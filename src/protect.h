@@ -7,3 +7,6 @@ void StartProtectHooks(unsigned char* exeBase);
 void ProtectAllies(bool on);
 void SuspendProtection(bool suspend); // co-op
 void UpdateProtection();              // tick thread
+
+// The game's object with this handle (two numbers), null if it is not loaded or on its way out.
+void* ObjectFromHandle(const unsigned* handle); // tick thread, after StartProtectHooks()

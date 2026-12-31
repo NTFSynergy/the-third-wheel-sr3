@@ -31,6 +31,7 @@ static const Probe PROBES[] = {
     { 0x00663B53, CALL,     0x0086AEE0 }, // mayhem: out of time?
     { 0x0065F029, CALL,     0x0086AEE0 }, // snatch: out of time?
     { 0x0062BD62, CALL,     0x0047EE60 }, // guardian angel: object from handle
+    { 0x0062BD5D, SET_ECX,  0x0584A928 }, // table of objects, for the same
     { 0x0062BD91, CALL,     0x00852A40 }, // object being deleted
     { 0x006385F7, CALL,     0x0096E960 }, // heli assault homies: dead?
     { 0x00634E44, CALL,     0x005F2980 }, // heli assault car

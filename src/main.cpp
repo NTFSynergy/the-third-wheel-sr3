@@ -46,9 +46,30 @@ void Log(const char* fmt, ...)
     fclose(f);
 }
 
+// Only writes down where it happened. The game still crashes as it would without this.
+static int LogCrash(const EXCEPTION_POINTERS* info)
+{
+    const EXCEPTION_RECORD& e = *info->ExceptionRecord;
+    const uintptr_t at = (uintptr_t)e.ExceptionAddress;
+    HMODULE module = NULL;
+    char name[MAX_PATH] = "?";
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)at, &module))
+        GetModuleFileNameA(module, name, MAX_PATH);
+    const char* file = strrchr(name, '\\');
+    // In the game's exe as an address with the image base 0x00400000, like everywhere else.
+    Log("CRASH in our part of the tick, at: %s. Code %08X, %s %08X, data %08X", g_tickStep, (unsigned)e.ExceptionCode,
+        file ? file + 1 : name, (unsigned)(at - (uintptr_t)module + ((uintptr_t)module == g_base ? 0x00400000 : 0)),
+        e.NumberParameters > 1 ? (unsigned)e.ExceptionInformation[1] : 0);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 extern "C" void __cdecl OnTick()
 {
-    RunTickBridge((unsigned char*)g_base);
+    __try {
+        RunTickBridge((unsigned char*)g_base);
+    } __except (LogCrash(GetExceptionInformation())) {
+    }
 }
 
 // Preserves all registers and flags, in case the target takes register

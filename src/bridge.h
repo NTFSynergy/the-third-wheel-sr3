@@ -50,4 +50,5 @@ bool ShouldBlockCrime(const unsigned char* slot, float points, const int* entry)
 bool ShouldBlockRaise(unsigned slot, int newLevel, const unsigned char* exeBase);
 
 // Tick thread only. exeBase is the loaded base of the game exe.
+extern const char* g_tickStep; // what RunTickBridge() is doing, for the log after a crash
 void RunTickBridge(unsigned char* exeBase);

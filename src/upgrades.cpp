@@ -5,6 +5,7 @@
 #include <string>
 #include "MinHook.h"
 #include "cheats.h"
+#include "protect.h"
 #include "teleport.h"
 #include "upgrades.h"
 #include "vehicles.h"
@@ -20,7 +21,7 @@ static const unsigned QUEUE_IN_CODE_RVA = 0x0071BB59 - BASE; // what the game gi
 static const unsigned QUEUED_RVA        = 0x04929690 - BASE;
 static const unsigned QUEUE_SIZE = 0x180, MAX_ENTRIES = 4096;
 static const unsigned ENTRY_SIZE = 0x100;
-static const unsigned E_HASH = 0x00, E_TYPE = 0x04, E_SHOWN = 0xC0, E_CATEGORY = 0xD4;
+static const unsigned E_HASH = 0x00, E_TYPE = 0x04;
 static const unsigned E_OWNED = 0xE0, E_AVAILABLE = 0xE1, E_NEW = 0xE2, E_PRICE = 0xF0;
 static const unsigned E_AUTO = 0xF4; // the game gives it by itself
 static const unsigned E_IS_DLC = 0xF8, E_DLC = 0xFC;
@@ -47,9 +48,6 @@ static const unsigned P_RESPECT = 0x1ED0, P_IN_LEVEL = 0x1ED4, P_LEVEL = 0x1ED8;
 // Four kinds of collectibles with up to 20 each.
 static const unsigned COLLECT_RVA = 0x048A7370 - BASE, KIND_SIZE = 0x148, KIND_COUNT = 0x140;
 static const unsigned C_SIZE = 0x10, C_FOUND = 0x08, C_ICON = 0x0C; // at 0 the handle
-static const unsigned ICONS_RVA = 0x056C7424 - BASE; // lists of map icons, by kind of icon
-static const unsigned OBJECT_FROM_HANDLE_RVA = 0x0047EE60 - BASE, OBJECT_TABLE_RVA = 0x061EE7E0 - BASE;
-static const unsigned OBJECT_FILTER_RVA = 0x06634924 - BASE, BEING_DELETED_RVA = 0x00852A40 - BASE;
 static const unsigned O_POSITION = 0x40;
 
 template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)p + offset); }
@@ -91,6 +89,17 @@ static bool IsUpgrade(unsigned char* e)
     return false;
 }
 
+static int LevelOf(unsigned char* e)
+{
+    return ((int (__cdecl*)(unsigned))(g_base + UNLOCKED_AT_RVA))(At<unsigned>(e, E_HASH));
+}
+
+// Some have a price, but no level ever offers them (Melee - Power).
+static bool LeftOver(unsigned char* e)
+{
+    return !e[E_AVAILABLE] && At<int>(e, E_AUTO) == 0 && LevelOf(e) == 0;
+}
+
 static bool OwnsType(unsigned type)
 {
     for (unsigned i = 0; i < Count(); ++i)
@@ -114,7 +123,7 @@ void GetAllUpgrades()
     int given = 0, left = 0;
     for (unsigned i = 0; i < Count(); ++i) {
         unsigned char* e = EntryAt(i);
-        if (!IsUpgrade(e) || e[E_OWNED] || !InstalledDlc(e)) continue;
+        if (!IsUpgrade(e) || e[E_OWNED] || !InstalledDlc(e) || LeftOver(e)) continue;
         if (!Queue(e)) { ++left; continue; }
         e[E_AVAILABLE] = 1;
         e[E_NEW] = 0;
@@ -173,8 +182,6 @@ void SetCollectibleFinder(bool on)
     Log("collectible finder: %s", on ? "on" : "off");
 }
 
-static void* FromHandle(const unsigned* handle);
-
 static void ApplySwitches(unsigned char* player, bool coop)
 {
     static bool wasCoop = false;
@@ -199,7 +206,7 @@ static void ApplySwitches(unsigned char* player, bool coop)
         return e && e[E_OWNED];
     }, [](bool on) {
         unsigned handle[2];
-        void* vehicle = GetCurrentVehicle(handle) ? FromHandle(handle) : nullptr;
+        void* vehicle = GetCurrentVehicle(handle) ? ObjectFromHandle(handle) : nullptr;
         if (vehicle) ((void (__cdecl*)(void*, int))(g_base + SET_NITROUS_RVA))(vehicle, on);
     });
 
@@ -208,22 +215,6 @@ static void ApplySwitches(unsigned char* player, bool coop)
     else if (g_finderOff) {
         g_finderOff = false;
         if (!OwnsType(FINDER)) bits &= (unsigned char)~BIT_FINDER;
-    }
-}
-
-// Test builds: to see what there is.
-static void LogTable()
-{
-    static bool done = false;
-    if (done || !Count()) return;
-    done = true;
-    for (unsigned i = 0; i < Count(); ++i) {
-        unsigned char* e = EntryAt(i);
-        if (At<int>(e, E_PRICE) <= 0 && At<unsigned>(e, E_TYPE) != DISTRICT && At<unsigned>(e, E_TYPE) != CITY) continue;
-        Log("upgrade %u type %02X category %d price %d auto %d, owned %d, offered %d, level %d%s: %s", i,
-            At<unsigned>(e, E_TYPE), At<int>(e, E_CATEGORY), At<int>(e, E_PRICE), At<int>(e, E_AUTO), e[E_OWNED],
-            e[E_AVAILABLE], ((int (__cdecl*)(unsigned))(g_base + UNLOCKED_AT_RVA))(At<unsigned>(e, E_HASH)),
-            IsUpgrade(e) ? "" : ", left out", PlainText(At<const wchar_t*>(e, E_SHOWN)).c_str());
     }
 }
 
@@ -282,8 +273,7 @@ void SetRespectLevel(int shown)
         // What a higher level offers is only for sale again up there. Bought ones stay.
         for (unsigned i = 0; i < Count(); ++i) {
             unsigned char* e = EntryAt(i);
-            if (IsUpgrade(e) && !e[E_OWNED] && At<int>(e, E_AUTO) == 0
-                && ((int (__cdecl*)(unsigned))(g_base + UNLOCKED_AT_RVA))(At<unsigned>(e, E_HASH)) > level)
+            if (IsUpgrade(e) && !e[E_OWNED] && At<int>(e, E_AUTO) == 0 && LevelOf(e) > level)
                 e[E_AVAILABLE] = e[E_NEW] = 0;
         }
     }
@@ -291,16 +281,6 @@ void SetRespectLevel(int shown)
 }
 
 // ---- Collectibles ----
-
-static void* FromHandle(const unsigned* handle)
-{
-    typedef void* (__thiscall *FindFn)(void* table, const unsigned* handle, void* filter);
-    typedef char (__cdecl *DeletedFn)(void*);
-    if (!handle[0] && !handle[1]) return nullptr;
-    void* o = ((FindFn)(g_base + OBJECT_FROM_HANDLE_RVA))(g_base + OBJECT_TABLE_RVA, handle, g_base + OBJECT_FILTER_RVA);
-    if (!o || (At<unsigned char>(o, 0x33) & 0x10) || ((DeletedFn)(g_base + BEING_DELETED_RVA))(o)) return nullptr;
-    return o;
-}
 
 template <class F> static void EachCollectible(F f)
 {
@@ -311,33 +291,17 @@ template <class F> static void EachCollectible(F f)
     }
 }
 
-// Test builds: whether the game knows a place for each, and what its map icon has.
+// Test builds: whether the game knows a place for each.
 static void LogCollectibles()
 {
     int loaded = 0;
     EachCollectible([&](int kind, int i, unsigned char* c) {
-        void* object = FromHandle((unsigned*)c);
+        void* object = ObjectFromHandle((unsigned*)c);
         if (object) ++loaded;
         const Position p = object ? At<Position>(object, O_POSITION) : Position();
         Log("collectible %d/%d: handle %08X %08X, found %d, icon %d, %s %.1f %.1f %.1f", kind, i, At<unsigned>(c, 0),
             At<unsigned>(c, 4), c[C_FOUND], At<int>(c, C_ICON), object ? "at" : "not loaded", p.x, p.y, p.z);
     });
-    static bool icons = false;
-    if (!icons) for (int list = 0; list < 11; ++list) {
-        unsigned char* first = At<unsigned char*>(g_base, ICONS_RVA + list * 4);
-        unsigned char* icon = first;
-        for (int n = 0; icon && n < 300; ++n) {
-            EachCollectible([&](int kind, int i, unsigned char* c) {
-                if (i >= 3 || !At<int>(c, C_ICON) || At<int>(c, C_ICON) != At<int>(icon, 8)) return;
-                icons = true;
-                char text[200] = {};
-                for (int k = 3; k < 17; ++k) sprintf_s(text + strlen(text), 200 - strlen(text), " %08X", At<unsigned>(icon, k * 4));
-                Log("icon of %d/%d in list %d:%s", kind, i, list, text);
-            });
-            icon = At<unsigned char*>(icon, 4);
-            if (icon == first) break;
-        }
-    }
     Log("collectibles: %d loaded", loaded);
 }
 
@@ -345,7 +309,7 @@ static bool Closest(const Position& here, Position& to)
 {
     float best = 1e30f;
     EachCollectible([&](int, int, unsigned char* c) {
-        void* object = c[C_FOUND] ? nullptr : FromHandle((unsigned*)c);
+        void* object = c[C_FOUND] ? nullptr : ObjectFromHandle((unsigned*)c);
         if (!object) return;
         const Position p = At<Position>(object, O_POSITION);
         const float x = p.x - here.x, y = p.y - here.y, z = p.z - here.z, far_ = x * x + y * y + z * z;
@@ -372,7 +336,6 @@ void UpdateUpgrades(bool coop)
     unsigned char* player = GetCurrentPlayer();
     g_suspended = coop;
     if (!g_base || !player) return;
-    LogTable();
     ApplySwitches(player, coop);
     static ULONGLONG last = 0;
     if (GetTickCount64() - last < 500) return;
