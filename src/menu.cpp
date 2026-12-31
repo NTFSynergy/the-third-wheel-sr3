@@ -686,6 +686,14 @@ static void SavePlace(const Position& p)
     M.places.push_back({ name, p.x, p.y, p.z });
 }
 
+// While a teleport is on its way the game would ignore the next one.
+static bool GoRow(const char* name, const char* help)
+{
+    if (!TeleportBusy()) return Push(name, "Go", help);
+    Row(name, Kind::Push, "Wait", false, "Until you have arrived");
+    return false;
+}
+
 static void FinderRow()
 {
     const Need need(Feature::Upgrades);
@@ -704,19 +712,21 @@ static void DrawTeleport()
     Position here, last;
     if (!ReadPosition(here)) return;
     if (Push("Save this place", "Save", "Rename places in TheThirdWheel.ini")) SavePlace(here);
-    if (ReadLastPosition(last) && Push("Go back", "Go", "Where you were before")) RequestTeleport(last);
+    if (ReadLastPosition(last) && GoRow("Go back", "Where you were before")) RequestTeleport(last);
     if (!HasWaypoint()) Row("Map waypoint", Kind::Push, "None", false, "Mark a place on the game's map first");
-    else if (Push("Map waypoint", "Go", "The road closest to it")) RequestWaypointTeleport();
+    else if (GoRow("Map waypoint", "The road closest to it")) RequestWaypointTeleport();
     {
         const Need need(Feature::Upgrades);
         const Progress now = ReadProgress();
         static const char* const KINDS[] = { "Any", "Drug packages", "Money pallets", "Sex dolls", "Photo ops" };
+        static const int PHOTO_OPS = 4;
         static int kind = 0;
         Choice("Collectible type", kind, KINDS, 5, "Which ones the row below looks for");
         static char help[80];
-        snprintf(help, sizeof(help), "You have %d of %d", now.found[kind], now.collectibles[kind]);
+        snprintf(help, sizeof(help), "You have %d of %d%s", now.found[kind], now.collectibles[kind],
+                 now.near_[kind] && kind == PHOTO_OPS ? ". No fan there? Walk away and come back" : "");
         if (!now.near_[kind]) Row("Nearest collectible", Kind::Push, "None", false, help);
-        else if (Push("Nearest collectible", "Go", help)) PostCommand(Command::GoToCollectible, kind);
+        else if (GoRow("Nearest collectible", help)) PostCommand(Command::GoToCollectible, kind);
     }
     FinderRow();
     static const char* const USES[] = { "Go there", "Delete" };
@@ -726,7 +736,9 @@ static void DrawTeleport()
     for (int i = 0; i < (int)M.places.size(); ++i) {
         const Settings::Place& place = M.places[i];
         const Position p = { place.x, place.y, place.z };
-        if (!Push(place.name.c_str(), use ? "Delete" : "Go", Coordinates(p, i))) continue;
+        const bool chosen = use ? Push(place.name.c_str(), "Delete", Coordinates(p, i))
+                                : GoRow(place.name.c_str(), Coordinates(p, i));
+        if (!chosen) continue;
         if (use) {
             M.places.erase(M.places.begin() + i);
             use = 0; // one at a time, so nothing is lost by accident

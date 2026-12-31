@@ -70,6 +70,10 @@ static Position  g_to = {};
 static unsigned  g_vehicle[2] = {};
 static ULONGLONG g_at = 0; // since when in this stage
 static std::atomic<ULONGLONG> g_newUntil(0);
+static ULONGLONG g_begun = 0;
+static std::atomic<bool> g_busy(false);
+
+bool TeleportBusy() { return g_busy; }
 
 bool JustTeleported() { return GetTickCount64() < g_newUntil; }
 
@@ -84,7 +88,7 @@ static void Begin(unsigned char* exeBase, unsigned char* player, const Position&
     g_to = to;
     ((TeleportFn)(exeBase + TELEPORT_RVA))(player, &g_to, matrix, 1, 1, 0, 0, 1, 1, 0);
     g_stage = MOVING;
-    g_at = GetTickCount64();
+    g_at = g_begun = GetTickCount64();
     std::lock_guard<std::mutex> guard(g_lock);
     g_last = from;
     g_hasLast = true;
@@ -126,7 +130,7 @@ static void LogWaypoint(unsigned char* exeBase, const Position& here)
 
 void UpdateTeleport(unsigned char* exeBase, bool coop)
 {
-    static const ULONGLONG SETTLE = 1500, GIVE_UP = 30000; // ms
+    static const ULONGLONG SETTLE = 1500, GIVE_UP = 30000, SHORTEST = 3000; // ms
     unsigned char* player = GetCurrentPlayer();
     const Position here = player ? At<Position>(player, O_POSITION) : Position();
     Position to;
@@ -142,7 +146,7 @@ void UpdateTeleport(unsigned char* exeBase, bool coop)
     }
     const bool toWaypoint = g_waypointRequested.exchange(false);
     g_waypoint = player && !coop && At<unsigned>(exeBase + WAYPOINT_RVA, W_ROUTE) != 0;
-    if (!player || coop) { g_stage = IDLE; g_newUntil = 0; return; }
+    if (!player || coop) { g_stage = IDLE; g_newUntil = 0; g_busy = false; return; }
     LogWaypoint(exeBase, here);
     if (toWaypoint && g_stage == IDLE && RouteEnd(exeBase, to)) requested = true;
 
@@ -163,4 +167,6 @@ void UpdateTeleport(unsigned char* exeBase, bool coop)
         g_stage = IDLE;
     }
     if (requested && g_stage == IDLE) Begin(exeBase, player, here, to);
+    // The menu says "Wait" at least this long.
+    g_busy = g_stage != IDLE || (g_begun && GetTickCount64() - g_begun < SHORTEST);
 }

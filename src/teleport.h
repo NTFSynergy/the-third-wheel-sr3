@@ -14,6 +14,8 @@ bool HasWaypoint();
 // Any thread. To the road where that route ends.
 void RequestWaypointTeleport();
 
+// Any thread. True while one is on its way: a second one would be ignored.
+bool TeleportBusy();
 // Any thread. True for a while after one of our teleports arrived.
 bool JustTeleported();
 

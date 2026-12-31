@@ -51,6 +51,14 @@ static int Variants(const unsigned char* type)
     return count;
 }
 
+// Tried in the game: a cutscene model without an interior, and two with a broken camera.
+static bool LeftOut(const std::string& name)
+{
+    for (const char* bad : { "sp_ufo02_cs", "truck_2dr_pickup03_dlc", "heli_4dr_police_DLC" })
+        if (name == bad) return true;
+    return false;
+}
+
 static bool Owned(unsigned char* exeBase, const unsigned char* type)
 {
     return ((bool (__cdecl*)(int))(exeBase + OWNS_DLC_RVA))((signed char)type[T_DLC]);
@@ -73,14 +81,18 @@ void UpdateShowroom(unsigned char* exeBase)
         const std::string name = NameOf(type), shown = PlainText(text);
         const bool owned = Owned(exeBase, type);
         const int variants = Variants(type);
+        const bool bad = LeftOut(name);
         Log("vehicle %d %s \"%s\" has no cheat, %d variants%s", slot, name.c_str(), shown.c_str(), variants,
-            !owned ? ", left out: DLC not installed" : variants < 1 ? ", left out" : "");
-        if (owned && variants > 0 && !name.empty()) list.push_back({ { name, shown.empty() ? name : shown }, slot });
+            !owned ? ", left out: DLC not installed" : variants < 1 || bad ? ", left out" : "");
+        if (owned && variants > 0 && !bad && !name.empty()) list.push_back({ { name, shown.empty() ? name : shown }, slot });
     }
+    // The cannon from the Genki activity cannot be driven, so it comes last.
+    std::stable_partition(list.begin(), list.end(),
+        [](const ListedVehicle& e) { return e.vehicle.name != "sp_genki_cannon"; });
     // Several share a name, so the internal one is always there.
     for (ListedVehicle& e : list)
         if (e.vehicle.label != e.vehicle.name) e.vehicle.label += " (" + e.vehicle.name + ")";
-    Log("showroom: %d of %d vehicles have no cheat", (int)list.size(), used);
+    Log("showroom: %d of %d vehicles listed as having no cheat", (int)list.size(), used);
     std::lock_guard<std::mutex> guard(g_lock);
     g_entries.swap(list);
 }

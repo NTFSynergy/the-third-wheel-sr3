@@ -4,7 +4,7 @@ The armory: weapons the game has but no cheat for, and an ammo refill.
 
 ### New
 - **More weapons**: Shark-O-Matic, Bling Shotgun, TOGO-13, M2 Grenade Launcher, Mollusk Launcher, Saints Pow and the STAG riot shield (those from DLC only if you own it). They are not added to your crib.
-- **More vehicles**: those the game has no cheat for, at the end of the list.
+- **More vehicles**: those the game has no cheat for, at the end of the list. A few are odd: "Car 57" is a plane that does not fly, one helicopter does not fly forward, the weapons of the Genkimobile do not work.
 - **Dual wield**: as bought, always or never.
 - **Collectibles**: the finder without buying it (minimap, and the Collectibles filter of the phone's map), and a teleport to the nearest one you are missing, of any type or the one you choose.
 - **Upgrades**: get all or reset all. Nitrous and staying on your feet in explosions: as bought, always or never.
@@ -17,13 +17,13 @@ Respect, upgrades and takeovers change your progress in the save for good, but d
 
 ### Changed
 - Clearer names in the menu: No flat tyres (was Strong tyres), Resist flipping (No flipping), Smash other cars (Smash), Pedestrian type (Pedestrians), Crowd size (Crowds), No new notoriety (Halt gain), Weapon set (All weapons), Add respect (Respect), Spawn distance (Distance), Saved places (Choosing a place), Clear all notoriety (Clear all). More rows explain what they do.
-
 - If another mod changed a part of the game that this one needs, only the features that need it are switched off and say "Clash" in the menu. Before, the whole mod did not start.
 
 ### Works on GOG
 The GOG version works, confirmed by a player.
 
 ### Fixed
+- Choosing a teleport while another was on its way did nothing. The menu now says "Wait" until you have arrived.
 - After Alt+Tab the menu could be cut off on the right.
 - Input is never kept from the game when the menu is not on screen.
 - With No damage on, an escort failed right at the start because the game saw the vehicle as destroyed. Repairing a vehicle with No damage on had the same problem.
