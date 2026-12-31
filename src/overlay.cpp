@@ -1,6 +1,7 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
 #include <d3d11.h>
+#include <string.h>
 #include <atomic>
 #include <mutex>
 #include "MinHook.h"
@@ -30,10 +31,24 @@ static WNDPROC                 g_oldProc = NULL;
 static std::atomic<bool>       g_ready(false);
 static std::atomic<bool>       g_visible(false); // Insert opens the menu
 static std::recursive_mutex    g_lock; // WndProc and Present may differ in thread
+static std::atomic<DWORD>      g_drawn(0);          // when the menu was last on screen
+static std::atomic<bool>       g_awaitInput(false); // back from another window, nothing pressed yet
+static float                   g_width = 0, g_height = 0; // of the picture we draw into
+
+// A menu that cannot be drawn must not keep the input from the game.
+bool MenuVisible()
+{
+    const DWORD drawn = g_drawn; // first, the other thread may move it on
+    return g_visible && GetTickCount() - drawn < 1000;
+}
 
 static LRESULT CALLBACK HookWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
-    if (g_ready && g_visible) {
+    if (g_awaitInput && (msg == WM_INPUT || msg == WM_KEYDOWN || msg == WM_LBUTTONDOWN)) {
+        g_awaitInput = false;
+        Log("window: input again (message 0x%X), menu %s", msg, MenuVisible() ? "open" : "closed");
+    }
+    if (g_ready && MenuVisible()) {
         {
             std::lock_guard<std::recursive_mutex> guard(g_lock);
             ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp);
@@ -78,14 +93,71 @@ static bool InitImGui(IDXGISwapChain* sc)
     return true;
 }
 
+static void ReleaseView()
+{
+    if (g_rtv) g_rtv->Release();
+    g_rtv = NULL;
+}
+
+// The game may make a new swap chain for its window, for example around fullscreen.
+static bool FollowSwapChain(IDXGISwapChain* sc)
+{
+    DXGI_SWAP_CHAIN_DESC desc;
+    if (FAILED(sc->GetDesc(&desc)) || desc.OutputWindow != g_window) return false;
+    ID3D11Device* device = NULL;
+    if (FAILED(sc->GetDevice(__uuidof(ID3D11Device), (void**)&device))) return false;
+    ReleaseView();
+    g_swap = sc;
+    const bool other = device != g_device;
+    Log("overlay: new swap chain, %s device", other ? "new" : "same");
+    if (!other) {
+        device->Release();
+        return true;
+    }
+    ImGui_ImplDX11_Shutdown();
+    g_context->Release();
+    g_device->Release();
+    g_device = device;
+    g_device->GetImmediateContext(&g_context);
+    ImGui_ImplDX11_Init(g_device, g_context);
+    g_art = CreateGameArt(g_device, desc.BufferDesc.Height);
+    return true;
+}
+
+// The picture can have another size than the window, Windows stretches it then. The
+// menu is laid out for the window, so stretch it the other way to fill the picture.
+static void FitToPicture(ImDrawData* data)
+{
+    if (data->DisplaySize.x < 1 || data->DisplaySize.y < 1) return;
+    const ImVec2 k(g_width / data->DisplaySize.x, g_height / data->DisplaySize.y);
+    if (k.x == 1.0f && k.y == 1.0f) return;
+    for (ImDrawList* list : data->CmdLists)
+        for (ImDrawVert& v : list->VtxBuffer) {
+            v.pos.x *= k.x;
+            v.pos.y *= k.y;
+        }
+    data->ScaleClipRects(k);
+    data->DisplaySize = ImVec2(g_width, g_height);
+}
+
+static void LogFocus(bool focused)
+{
+    static bool was = true;
+    if (focused == was) return;
+    was = focused;
+    g_awaitInput = focused;
+    Log("window: %s, menu %s", focused ? "in front again" : "left", g_visible ? "open" : "closed");
+}
+
 static void Draw(IDXGISwapChain* sc)
 {
     std::lock_guard<std::recursive_mutex> guard(g_lock);
     if (!g_ready && !InitImGui(sc)) return;
-    if (sc != g_swap) return;
+    if (sc != g_swap && !FollowSwapChain(sc)) return;
 
     static bool wasDown = false;
     const bool focused = GetForegroundWindow() == g_window;
+    LogFocus(focused);
     bool down = focused && (GetAsyncKeyState(VK_INSERT) & 0x8000);
     const bool pad = UpdatePad(focused, g_visible);
     if ((down && !wasDown) || pad) g_visible = !g_visible;
@@ -100,6 +172,10 @@ static void Draw(IDXGISwapChain* sc)
     if (!g_rtv) {
         ID3D11Texture2D* back = NULL;
         if (FAILED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back))) return;
+        D3D11_TEXTURE2D_DESC picture;
+        back->GetDesc(&picture);
+        g_width = (float)picture.Width;
+        g_height = (float)picture.Height;
         g_device->CreateRenderTargetView(back, NULL, &g_rtv);
         back->Release();
         if (!g_rtv) return;
@@ -109,6 +185,12 @@ static void Draw(IDXGISwapChain* sc)
     GetClientRect(g_window, &client);
     static LONG fontHeight = 0;
     if (client.bottom < 1) return; // minimised
+    static LONG known[4] = {};
+    const LONG sizes[4] = { client.right, client.bottom, (LONG)g_width, (LONG)g_height };
+    if (memcmp(known, sizes, sizeof(sizes)) != 0) {
+        memcpy(known, sizes, sizeof(sizes));
+        Log("menu: window %ldx%ld, picture %ldx%ld", sizes[0], sizes[1], sizes[2], sizes[3]);
+    }
     if (client.bottom != fontHeight) {
         fontHeight = client.bottom;
         LoadMenuFonts((float)fontHeight);
@@ -120,6 +202,8 @@ static void Draw(IDXGISwapChain* sc)
     ImGui::NewFrame();
     DrawMenu(focused, g_art);
     ImGui::Render();
+    FitToPicture(ImGui::GetDrawData());
+    g_drawn = GetTickCount();
 
     ID3D11RenderTargetView* oldRtv = NULL;
     ID3D11DepthStencilView* oldDsv = NULL;
@@ -142,13 +226,12 @@ static HRESULT STDMETHODCALLTYPE HookResize(IDXGISwapChain* sc, UINT count, UINT
 {
     {
         std::lock_guard<std::recursive_mutex> guard(g_lock);
-        if (sc == g_swap && g_rtv) { g_rtv->Release(); g_rtv = NULL; }
+        if (sc == g_swap) ReleaseView();
     }
-    Log("ResizeBuffers %ux%u", w, h);
-    return g_resize(sc, count, w, h, format, flags);
+    const HRESULT hr = g_resize(sc, count, w, h, format, flags);
+    Log("ResizeBuffers %ux%u: 0x%08lX", w, h, hr);
+    return hr;
 }
-
-bool MenuVisible() { return g_visible; }
 
 // Call after MH_Initialize().
 void StartOverlay()
