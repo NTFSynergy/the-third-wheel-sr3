@@ -7,17 +7,16 @@ The armory: weapons the game has but no cheat for, and an ammo refill.
 - **More vehicles**: those the game has no cheat for, at the end of the list.
 - **Dual wield**: as bought, always or never.
 - **Collectibles**: the finder without buying it, and a teleport to the nearest one you are missing.
-- **Upgrades**: get all, reset all, and no ragdoll and nitrous as bought, always or never.
+- **Upgrades**: get all or reset all. Nitrous and staying on your feet in explosions: as bought, always or never.
 - **Respect**: set your level, or earn faster or slower.
 - **City takeover**: a district of your choice, as often as you like, or the whole city.
-
-Setting respect, upgrades and takeovers change your progress in the save for good, but do not mark it as cheated. The menu asks twice.
 - **Refill ammo**: fills up everything you carry, grenades included.
-
 - **Protect allies** now covers homies and others who follow you too, not only Heli Assault, Guardian Angel and Trafficking.
 
+Respect, upgrades and takeovers change your progress in the save for good, but do not mark it as cheated. The menu asks twice before all of them except Add respect and Respect gain.
+
 ### Changed
-- Clearer names in the menu: No flat tyres (was Strong tyres), Resist flipping (No flipping), Smash other cars (Smash), Pedestrian type (Pedestrians), Crowd size (Crowds), No new notoriety (Halt gain), Weapon set (All weapons).
+- Clearer names in the menu: No flat tyres (was Strong tyres), Resist flipping (No flipping), Smash other cars (Smash), Pedestrian type (Pedestrians), Crowd size (Crowds), No new notoriety (Halt gain), Weapon set (All weapons), Add respect (Respect), Spawn distance (Distance), Saved places (Choosing a place), Clear all notoriety (Clear all). More rows explain what they do.
 
 ### Fixed
 - With No damage on, an escort failed right at the start because the game saw the vehicle as destroyed. Repairing a vehicle with No damage on had the same problem.
