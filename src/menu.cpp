@@ -662,7 +662,7 @@ static void DrawTeleport()
              now.found, now.collectibles);
     if (!now.near_) Row("Nearest collectible", Kind::Push, "None", false, help);
     else if (Push("Nearest collectible", "Go", help)) PostCommand(Command::GoToCollectible);
-    if (Toggle("Collectible finder", M.finder, "Shows them on the minimap, as the upgrade does")) {
+    if (Toggle("Collectible finder", M.finder, "On the minimap. For the phone's map: its Collectibles filter")) {
         M.finder = !M.finder;
         PostCommand(Command::CollectibleFinder, M.finder);
     }

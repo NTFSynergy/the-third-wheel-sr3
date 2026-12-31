@@ -6,7 +6,7 @@ The armory: weapons the game has but no cheat for, and an ammo refill.
 - **More weapons**: Shark-O-Matic, Bling Shotgun, TOGO-13, M2 Grenade Launcher, Mollusk Launcher, Saints Pow and the STAG riot shield (those from DLC only if you own it). They are not added to your crib.
 - **More vehicles**: those the game has no cheat for, at the end of the list.
 - **Dual wield**: as bought, always or never.
-- **Collectibles**: the finder (minimap) without buying it, and a teleport to the nearest one you are missing.
+- **Collectibles**: the finder without buying it (minimap, and the Collectibles filter of the phone's map), and a teleport to the nearest one you are missing.
 - **Upgrades**: get all or reset all. Nitrous and staying on your feet in explosions: as bought, always or never.
 - **Respect**: set your level, or earn faster or slower.
 - **City takeover**: a district you pick on the map, as often as you like, or the whole city.
