@@ -14,5 +14,8 @@ bool HasWaypoint();
 // Any thread. To the road where that route ends.
 void RequestWaypointTeleport();
 
+// Any thread. True for a while after one of our teleports arrived.
+bool JustTeleported();
+
 // Tick thread, every tick.
 void UpdateTeleport(unsigned char* exeBase, bool coop);

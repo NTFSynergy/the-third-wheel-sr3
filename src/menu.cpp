@@ -711,12 +711,10 @@ static void DrawTeleport()
         const Need need(Feature::Upgrades);
         const Progress now = ReadProgress();
         static const char* const KINDS[] = { "Any", "Drug packages", "Money pallets", "Sex dolls", "Photo ops" };
-        static const int PHOTO_OPS = 4;
         static int kind = 0;
         Choice("Collectible type", kind, KINDS, 5, "Which ones the row below looks for");
         static char help[80];
-        snprintf(help, sizeof(help), "You have %d of %d%s", now.found[kind], now.collectibles[kind],
-                 now.near_[kind] && kind == PHOTO_OPS ? ". No fan there? Walk away and come back" : "");
+        snprintf(help, sizeof(help), "You have %d of %d", now.found[kind], now.collectibles[kind]);
         if (!now.near_[kind]) Row("Nearest collectible", Kind::Push, "None", false, help);
         else if (Push("Nearest collectible", "Go", help)) PostCommand(Command::GoToCollectible, kind);
     }

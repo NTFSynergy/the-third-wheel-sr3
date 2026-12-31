@@ -69,6 +69,9 @@ static enum { IDLE, MOVING, ARRIVED } g_stage = IDLE;
 static Position  g_to = {};
 static unsigned  g_vehicle[2] = {};
 static ULONGLONG g_at = 0; // since when in this stage
+static std::atomic<ULONGLONG> g_newUntil(0);
+
+bool JustTeleported() { return GetTickCount64() < g_newUntil; }
 
 static void Begin(unsigned char* exeBase, unsigned char* player, const Position& from, const Position& to)
 {
@@ -139,7 +142,7 @@ void UpdateTeleport(unsigned char* exeBase, bool coop)
     }
     const bool toWaypoint = g_waypointRequested.exchange(false);
     g_waypoint = player && !coop && At<unsigned>(exeBase + WAYPOINT_RVA, W_ROUTE) != 0;
-    if (!player || coop) { g_stage = IDLE; return; }
+    if (!player || coop) { g_stage = IDLE; g_newUntil = 0; return; }
     LogWaypoint(exeBase, here);
     if (toWaypoint && g_stage == IDLE && RouteEnd(exeBase, to)) requested = true;
 
@@ -147,6 +150,7 @@ void UpdateTeleport(unsigned char* exeBase, bool coop)
     if (g_stage == MOVING && Distance(here, g_to) < 15.0f) {
         g_stage = ARRIVED;
         g_at = now;
+        g_newUntil = now + 15000;
     } else if (g_stage == MOVING && now - g_at > GIVE_UP) {
         Log("teleport: did not arrive");
         g_stage = IDLE;

@@ -47,6 +47,7 @@ static const unsigned UNLOCKED_AT_RVA  = 0x0060DD30 - BASE; // level that offers
 static const unsigned P_RESPECT = 0x1ED0, P_IN_LEVEL = 0x1ED4, P_LEVEL = 0x1ED8;
 
 // Four kinds of collectibles with up to 20 each.
+static const unsigned O_FLAGS = 0x33, BIT_ACTIVE = 0x08, OP_FORWARD = 0x64; // object; direction of a photo op's fan
 static const unsigned COLLECT_RVA = 0x048A7370 - BASE, KIND_SIZE = 0x148, KIND_COUNT = 0x140;
 static const unsigned C_SIZE = 0x10, C_FOUND = 0x08; // at 0 the handle
 static const unsigned O_POSITION = 0x40;
@@ -235,10 +236,53 @@ static void __cdecl AddRespectDetour(void* player, int points, int why)
     g_originalAdd(player, points, why);
 }
 
+// ---- Photo ops ----
+
+// Should the game create the fan of this photo op, or keep him? It creates him only when the
+// player is between two distances, so that nobody sees him appear. A teleport ends closer than
+// that. The place of the shortest distance (squared) comes from the code that reads it.
+static const unsigned FAN_RVA = 0x0091CB90 - BASE; // thiscall
+static const unsigned FAN_READ_RVA = 0x0091CD4E - BASE; // movss xmm0, shortest
+static const unsigned FAN_SHORTEST_RVA = 0x05A116CC - BASE;
+typedef unsigned char (__fastcall *FanFn)(unsigned char* op);
+static FanFn g_originalFan = nullptr;
+
+static unsigned char __fastcall FanDetour(unsigned char* op)
+{
+    if (!JustTeleported()) return g_originalFan(op);
+    float& shortest = At<float>(g_base, FAN_SHORTEST_RVA);
+    const float normal = shortest;
+    shortest = 0.0f;
+    const unsigned char yes = g_originalFan(op);
+    shortest = normal;
+    static int logged = 0;
+    if (yes && !(op[O_FLAGS] & BIT_ACTIVE) && logged < 20) {
+        ++logged;
+        Log("photo op: creating the fan after a teleport, normally from %.1f m away", sqrtf(normal));
+    }
+    return yes;
+}
+
+static void StartFanHook()
+{
+    static const unsigned char ENTRY[] = { 0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1 }, READ[] = { 0xF3, 0x0F, 0x10, 0x05 };
+    unsigned char* target = g_base + FAN_RVA;
+    // Checked here and not with the others: without it only the fan is missing.
+    if (memcmp(target, ENTRY, sizeof(ENTRY)) != 0 || memcmp(g_base + FAN_READ_RVA, READ, sizeof(READ)) != 0
+        || At<unsigned char*>(g_base, FAN_READ_RVA + 4) != g_base + FAN_SHORTEST_RVA) {
+        Log("photo op hook: left out, another mod changed the code");
+        return;
+    }
+    MH_STATUS s = MH_CreateHook(target, (void*)&FanDetour, (void**)&g_originalFan);
+    if (s == MH_OK) s = MH_EnableHook(target);
+    Log("photo op hook: %s", MH_StatusToString(s));
+}
+
 void StartUpgradeHook(unsigned char* exeBase)
 {
     g_base = exeBase;
     if (!Works(Feature::Upgrades)) return;
+    StartFanHook();
     void* target = exeBase + ADD_RESPECT_RVA;
     MH_STATUS s = MH_CreateHook(target, (void*)&AddRespectDetour, (void**)&g_originalAdd);
     if (s == MH_OK) s = MH_EnableHook(target);
@@ -294,6 +338,8 @@ template <class F> static void EachCollectible(F f)
     }
 }
 
+static const int PHOTO_OP = 3; // kind
+
 static bool Closest(const Position& here, int wanted, Position& to)
 {
     float best = 1e30f;
@@ -306,6 +352,13 @@ static bool Closest(const Position& here, int wanted, Position& to)
         if (!(far_ < best)) return;
         best = far_;
         to = p;
+        if (kind != PHOTO_OP) return;
+        // The fan appears right there, so go in front of him.
+        const Position ahead = At<Position>(object, OP_FORWARD);
+        const float length = sqrtf(ahead.x * ahead.x + ahead.z * ahead.z);
+        if (!(length > 0.5f && length < 1.5f)) return;
+        to.x += ahead.x / length * 2.0f;
+        to.z += ahead.z / length * 2.0f;
     });
     return best < 1e30f;
 }
