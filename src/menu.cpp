@@ -358,6 +358,8 @@ static void BitToggle(const char* name, unsigned mask, const char* help = NULL)
 }
 
 // For what cannot be undone: has to be pressed twice.
+void CloseMenu(); // overlay.cpp
+
 static bool Sure(const char* name, const char* verb, const char* help)
 {
     static ImGuiID asked = 0;
@@ -616,8 +618,11 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
         PostCommand(M.freeze ? Command::FreezeTimersOn : Command::FreezeTimersOff);
     }
     CheatRows(cheats, WORLD);
-    if (Sure("Take over a district", "Choose", "Changes the save for good. You pick it on the map"))
+    // No "Sure?" here: the game opens its map, and asks there once a district is chosen.
+    if (Push("Take over a district", "Map", "Pick it on the map. The game asks, then it is for good")) {
         PostCommand(Command::TakeOverDistrict);
+        CloseMenu(); // the map needs the input
+    }
     if (Sure("Take over the city", "All", "Changes the save for good. Every district at once"))
         PostCommand(Command::TakeOverCity);
 }
@@ -657,7 +662,7 @@ static void DrawTeleport()
              now.found, now.collectibles);
     if (!now.near_) Row("Nearest collectible", Kind::Push, "None", false, help);
     else if (Push("Nearest collectible", "Go", help)) PostCommand(Command::GoToCollectible);
-    if (Toggle("Collectible finder", M.finder, "Shows them on the map, as the upgrade does")) {
+    if (Toggle("Collectible finder", M.finder, "Shows them on the minimap, as the upgrade does")) {
         M.finder = !M.finder;
         PostCommand(Command::CollectibleFinder, M.finder);
     }

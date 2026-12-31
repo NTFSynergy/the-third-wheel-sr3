@@ -17,3 +17,6 @@ bool PadHolds(int key);
 
 // Whether any button is held.
 bool PadBusy();
+
+// Keeps the controller from the game until its buttons are up. Call when the menu closes.
+void HoldPad();

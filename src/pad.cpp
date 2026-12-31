@@ -84,6 +84,8 @@ bool UpdatePad(bool focused, bool menuVisible)
     return true;
 }
 
+void HoldPad() { g_release = true; }
+
 bool PadHolds(int key)
 {
     DWORD button = 0;

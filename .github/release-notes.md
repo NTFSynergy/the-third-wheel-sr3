@@ -6,19 +6,24 @@ The armory: weapons the game has but no cheat for, and an ammo refill.
 - **More weapons**: Shark-O-Matic, Bling Shotgun, TOGO-13, M2 Grenade Launcher, Mollusk Launcher, Saints Pow and the STAG riot shield (those from DLC only if you own it). They are not added to your crib.
 - **More vehicles**: those the game has no cheat for, at the end of the list.
 - **Dual wield**: as bought, always or never.
-- **Collectibles**: the finder without buying it, and a teleport to the nearest one you are missing.
+- **Collectibles**: the finder (minimap) without buying it, and a teleport to the nearest one you are missing.
 - **Upgrades**: get all or reset all. Nitrous and staying on your feet in explosions: as bought, always or never.
 - **Respect**: set your level, or earn faster or slower.
-- **City takeover**: a district of your choice, as often as you like, or the whole city.
+- **City takeover**: a district you pick on the map, as often as you like, or the whole city.
 - **Refill ammo**: fills up everything you carry, grenades included.
 - **Protect allies** now covers homies and others who follow you too, not only Heli Assault, Guardian Angel and Trafficking.
 
-Respect, upgrades and takeovers change your progress in the save for good, but do not mark it as cheated. The menu asks twice before all of them except Add respect and Respect gain.
+Respect, upgrades and takeovers change your progress in the save for good, but do not mark it as cheated. The menu asks twice before all of them except Add respect and Respect gain. For a district, the game asks.
 
 ### Changed
 - Clearer names in the menu: No flat tyres (was Strong tyres), Resist flipping (No flipping), Smash other cars (Smash), Pedestrian type (Pedestrians), Crowd size (Crowds), No new notoriety (Halt gain), Weapon set (All weapons), Add respect (Respect), Spawn distance (Distance), Saved places (Choosing a place), Clear all notoriety (Clear all). More rows explain what they do.
 
+### Works on GOG
+The GOG version works, confirmed by a player.
+
 ### Fixed
+- After Alt+Tab the menu could be cut off on the right.
+- Input is never kept from the game when the menu is not on screen.
 - With No damage on, an escort failed right at the start because the game saw the vehicle as destroyed. Repairing a vehicle with No damage on had the same problem.
 - Frozen timers in Snatch, Mayhem and Trail Blazing could start running again.
 - Ped war and evil cars are no longer switched on again after loading a save.

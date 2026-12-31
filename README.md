@@ -18,10 +18,8 @@ The Steam version, with `SaintsRowTheThird_DX11.exe` (tested with the file whose
 checks that the game's code is what it expects. If it is not, the mod does nothing and
 writes the reason to `TheThirdWheel.log`.
 
-The GOG version has the same build of the game without the copy protection, so it should work
-too, but nobody has tried it yet. If you have it, please
-[tell me how it went](#reporting-a-problem). *The Third Remastered* and the DirectX 9 exe do
-not work.
+The GOG version works too, a player has confirmed it. *The Third Remastered* and the
+DirectX 9 exe do not work.
 
 ## Together with other mods
 
@@ -62,7 +60,7 @@ The mouse works for everything except search.
 | Weapons | Ammo, reload, overheating, fire rate, one-hit kills, bloody mess, super explosions, ammo refill, dual wield, every weapon that works outside of missions, also those without a cheat |
 | Vehicles | No damage, smash other cars, repair, infinite mass, bulletproof glass, no flat tyres, resist flipping, engine power, top speed, nitrous, every vehicle, also those without a cheat, in front of you or in the garage |
 | World | Weather, time of day, pedestrian types, how full the streets are, patrols, slow and fast motion, protected allies, frozen timers, hidden HUD, low gravity, raining peds and the rest of the game's cheat list, taking over a district or the whole city |
-| Teleport | Save places and go back to them, or go to the waypoint on the map, with your vehicle. To the nearest collectible, or show them on the map |
+| Teleport | Save places and go back to them, or go to the waypoint on the map, with your vehicle. To the nearest collectible, or show them on the minimap |
 | Notoriety | Stop it rising, or set the level per gang and for the police |
 
 The mod is for single player. In co-op it switches its cheats off and the menu says

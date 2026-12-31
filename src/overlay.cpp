@@ -42,6 +42,12 @@ bool MenuVisible()
     return g_visible && GetTickCount() - drawn < 1000;
 }
 
+void CloseMenu()
+{
+    HoldPad(); // the button that chose the row must not reach the game
+    g_visible = false;
+}
+
 static LRESULT CALLBACK HookWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (g_awaitInput && (msg == WM_INPUT || msg == WM_KEYDOWN || msg == WM_LBUTTONDOWN)) {
