@@ -2,9 +2,9 @@
 #pragma once
 
 // Numbers and switches of the game itself: how full the streets are, who patrols
-// them, and how fast time runs.
+// them, and how fast time and the game's own screens run.
 
-enum class WorldSetting { Traffic, Pedestrians, Police, Gangs, GameSpeed, Count };
+enum class WorldSetting { Traffic, Pedestrians, Police, Gangs, GameSpeed, Interface, Count };
 
 // Tick thread. factor is relative to the game's own value, 1 = leave it alone.
 void StartWorldHooks(unsigned char* exeBase); // after MH_Initialize()

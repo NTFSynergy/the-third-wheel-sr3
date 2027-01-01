@@ -251,6 +251,7 @@ static bool Choice(const char* name, int& current, const char* const* names, int
 
 // ---- What is switched on, and remembering it ----
 
+static const float INTERFACE[] = { 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };
 static const float GAINS[] = { 1.0f, 1.5f, 2.0f, 3.0f, 0.25f, 0.5f };
 
 static struct {
@@ -259,7 +260,7 @@ static struct {
     int  taken = 2, dealt = 2;    // damage, in halves
     bool halt = false;
     bool super = false;           // not remembered
-    float world[(int)WorldSetting::Count] = { 1, 1, 1, 1, 1 }; // not remembered
+    float world[(int)WorldSetting::Count] = { 1, 1, 1, 1, 1, 1 }; // only the last one is remembered
     bool cool = false; // weapons
     int  dual = 0, nitrous = 0, ragdoll = 0; // Bought
     bool finder = false;
@@ -309,6 +310,7 @@ static Settings Current()
     s.noRegen = M.noRegen;
     s.neverHated = M.neverHated != 0;
     s.respectGain = GAINS[M.gain];
+    s.interfaceSpeed = M.world[(int)WorldSetting::Interface];
     s.bulletproofGlass = M.glass;
     s.noFlipping = M.noFlip;
     s.strongTyres = M.tyres;
@@ -346,6 +348,11 @@ void StartMenu()
     if (s.finder) { M.finder = true; PostCommand(Command::CollectibleFinder, 1); }
     for (int i = 1; i < 6; ++i)
         if (s.respectGain == GAINS[i]) { M.gain = i; PostCommand(Command::RespectGain, 0, GAINS[i]); }
+    for (const float speed : INTERFACE)
+        if (speed != 1.0f && s.interfaceSpeed == speed) {
+            M.world[(int)WorldSetting::Interface] = speed;
+            PostCommand(Command::World, (int)WorldSetting::Interface, speed);
+        }
     if (s.noOverheating) { M.cool = true; PostCommand(Command::Weapon, (int)WeaponSetting::NoOverheating, 1.0f); }
     if (s.haltNotoriety) { M.halt = true; PostCommand(Command::HaltNotorietyOn); }
     M.taken = (int)(s.damageTaken * 2.0f + 0.5f);
@@ -766,6 +773,8 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
     static const char* const SPEED_NAMES[] = { "Normal", "125%", "150%", "200%", "25%", "50%", "75%" };
     static const float SPEED[] = { 1.0f, 1.25f, 1.5f, 2.0f, 0.25f, 0.5f, 0.75f };
     Factor("Game speed", WorldSetting::GameSpeed, SPEED, SPEED_NAMES, 7, "Slow or fast motion");
+    static const char* const INTERFACE_NAMES[] = { "Normal", "150%", "200%", "300%", "400%" };
+    Factor("Interface speed", WorldSetting::Interface, INTERFACE, INTERFACE_NAMES, 5, "Animations of the game's own screens, such as the phone and upgrades");
     {
         const Need need(Feature::Allies);
         if (Toggle("Protect allies", M.protect, "Followers, and whom activities and most missions tell you to defend")) {

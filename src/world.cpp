@@ -1,4 +1,5 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
+#include <atomic>
 #include "MinHook.h"
 #include "version_check.h"
 #include "world.h"
@@ -98,6 +99,24 @@ static void CheckFar(unsigned char* exeBase, unsigned rva, bool none, bool& was,
     Log("distant %s: %s", what, none ? "none" : "as in the game");
 }
 
+// Each screen of the game's interface has its own clock in real time, whatever the game speed.
+// This moves one of them on, and with it every animation on that screen.
+static const unsigned SCREEN_CLOCK_RVA = 0x00E8D290 - BASE; // thiscall(screen, seconds)
+typedef void (__thiscall *ScreenClockFn)(void* screen, float seconds);
+static ScreenClockFn g_originalScreenClock = nullptr;
+static std::atomic<float> g_screens(1.0f);
+
+static void __fastcall ScreenClockDetour(void* screen, void*, float seconds)
+{
+    const float factor = g_suspended ? 1.0f : g_screens.load();
+    // The game itself never moves them on by more than a tenth of a second at once.
+    if (factor != 1.0f && seconds > 0.0f && seconds < 0.1f) {
+        seconds *= factor;
+        if (seconds > 0.1f) seconds = 0.1f;
+    }
+    g_originalScreenClock(screen, seconds);
+}
+
 static void Hook(const char* name, void* target, void* detour, void** original)
 {
     MH_STATUS s = MH_CreateHook(target, detour, original);
@@ -114,11 +133,18 @@ void StartWorldHooks(unsigned char* exeBase)
     Hook("pedestrians", exeBase + WANTED_PEDS_RVA, (void*)&WantedPedsDetour, (void**)&g_originalWantedPeds);
     Hook("distant cars", exeBase + FAR_CARS_RVA, (void*)&FarCarsDetour, (void**)&g_originalFarCars);
     Hook("distant people", exeBase + FAR_PEDS_RVA, (void*)&FarPedsDetour, (void**)&g_originalFarPeds);
+    // It has to take one number from the stack, or the hook would crash the game.
+    const unsigned char* code = exeBase + SCREEN_CLOCK_RVA;
+    bool takesOne = false;
+    for (int i = 0; i < 0x70 && !takesOne; ++i) takesOne = code[i] == 0xC2 && code[i + 1] == 4 && code[i + 2] == 0;
+    if (!takesOne) Log("interface clock hook: left out, the code is not as expected");
+    else Hook("interface clock", exeBase + SCREEN_CLOCK_RVA, (void*)&ScreenClockDetour, (void**)&g_originalScreenClock);
 }
 
 void SetWorld(WorldSetting which, float factor)
 {
-    static const char* const NAMES[] = { "traffic", "pedestrians", "police patrols", "gang patrols", "game speed" };
+    static const char* const NAMES[] = { "traffic", "pedestrians", "police patrols", "gang patrols", "game speed",
+                                         "interface speed" };
     if (which >= WorldSetting::Count || !(factor >= 0.0f && factor <= 4.0f)) return;
     switch (which) {
     case WorldSetting::Traffic:     g_traffic = factor; break;
@@ -130,6 +156,10 @@ void SetWorld(WorldSetting which, float factor)
     case WorldSetting::GameSpeed:
         if (factor < 0.1f) return;
         g_divisor.factor = 1.0f / factor;
+        break;
+    case WorldSetting::Interface:
+        if (factor < 0.5f) return;
+        g_screens = factor;
         break;
     default: return;
     }

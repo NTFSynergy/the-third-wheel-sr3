@@ -42,7 +42,7 @@ std::string FormatSettings(const Settings& s)
     out += line;
     snprintf(line, sizeof(line), "dual_wield=%d\r\nnitrous=%d\r\nno_ragdoll=%d\r\n", s.dualWield, s.nitrous, s.noRagdoll);
     out += line;
-    snprintf(line, sizeof(line), "respect_gain=%.2f\r\n", s.respectGain);
+    snprintf(line, sizeof(line), "respect_gain=%.2f\r\ninterface_speed=%.2f\r\n", s.respectGain, s.interfaceSpeed);
     out += line;
     out += "; For bug reports: 1 writes much more to TheThirdWheel.log, from the next start of the game on.\r\n";
     out += s.detailedLog ? "detailed_log=1\r\n" : "detailed_log=0\r\n";
@@ -97,6 +97,7 @@ Settings ParseSettings(const std::string& text)
         if (key == "nitrous") s.nitrous = (int)Number(value.c_str(), 2.0f, 0.0f);
         if (key == "no_ragdoll") s.noRagdoll = (int)Number(value.c_str(), 2.0f, 0.0f);
         if (key == "respect_gain") s.respectGain = Number(value.c_str(), 3.0f, 1.0f);
+        if (key == "interface_speed") s.interfaceSpeed = Number(value.c_str(), 4.0f, 1.0f);
         Settings::Place place;
         if (key == "place" && s.places.size() < MAX_PLACES && ParsePlace(value, place))
             s.places.push_back(place);

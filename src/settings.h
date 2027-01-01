@@ -20,6 +20,7 @@ struct Settings {
     bool noRegen = false;
     bool neverHated = false;
     float respectGain = 1.0f;
+    float interfaceSpeed = 1.0f;
     bool bulletproofGlass = false, noFlipping = false, strongTyres = false;
     bool toGarage = false;
     int  distance = 8;                 // metres
