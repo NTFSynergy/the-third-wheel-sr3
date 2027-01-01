@@ -485,7 +485,11 @@ static void DrawSuits()
 {
     const Need need(Feature::Suits);
     const std::vector<Suit> suits = ReadSuits();
-    if (suits.size() < 2 || CurrentBody()) return;
+    if (suits.size() < 2) return;
+    if (CurrentBody()) { // stays in the list, so the rows below do not move
+        Row("Full suit", Kind::Push, "Hidden", false, "Not while you play as somebody. A suit that is on stays on underneath");
+        return;
+    }
     static int suit = 0;
     static double chosen = -1.0;
     if (ImGui::GetTime() - chosen > 0.5) suit = CurrentSuit(); // the game can take it off

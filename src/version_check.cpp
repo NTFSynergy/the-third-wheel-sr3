@@ -165,6 +165,7 @@ static const Probe PROBES[] = {
     { 0x009DE5C7, CALL, 0x009ED110, BODY }, // draw the clothes
     { 0x0099F156, CALL, 0x009EE610, BODY }, // move them
     { 0x009E2A88, CALL, 0x0049D040, BODY }, // find a set of animations
+    { 0x00726F1B, CALL, 0x00999C10, BODY }, // heels of somebody
     { 0x0083091F, TEST_AL, 0x056D41FE, BODY }, // shops that change the player: open or not
     { 0x0082A120, LOAD_AL, 0x056D431E, BODY },
     { 0x009F9C2A, LOAD_AL, 0x056D5276, BODY },

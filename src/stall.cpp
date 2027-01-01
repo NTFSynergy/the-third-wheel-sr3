@@ -13,9 +13,19 @@ static const unsigned STALL = 300, AGAIN = 200; // ms
 static const int SAMPLES = 10, STACK_COPY = 2000;
 
 static unsigned char* g_base = nullptr;
-static std::atomic<ULONGLONG> g_lastTick(0), g_until(0);
-static std::atomic<HANDLE> g_tickThread(nullptr);
-static void* g_stackEnd = nullptr; // set before g_tickThread
+static std::atomic<ULONGLONG> g_until(0);
+
+namespace {
+struct Watched {
+    const char* what;
+    std::atomic<ULONGLONG> last;
+    std::atomic<HANDLE> thread;
+    void* stackEnd;     // set before the thread
+    ULONGLONG of, next; // for the watching thread
+    int samples;
+};
+}
+static Watched g_tick = { "tick" }, g_picture = { "picture" };
 
 std::string CallsOnStack(void* const* stack, void* const* end)
 {
@@ -33,9 +43,9 @@ std::string CallsOnStack(void* const* stack, void* const* end)
     return text;
 }
 
-// Stops the tick thread only for the copy. It may hold any lock then, so nothing in
+// Stops the thread only for the copy. It may hold any lock then, so nothing in
 // between may allocate or write to the log.
-static void Sample(HANDLE thread, unsigned waited)
+static void Sample(const Watched& w, HANDLE thread, unsigned waited)
 {
     static void* copy[STACK_COPY];
     CONTEXT context = {};
@@ -44,32 +54,36 @@ static void Sample(HANDLE thread, unsigned waited)
     if (SuspendThread(thread) == (DWORD)-1) return;
     if (GetThreadContext(thread, &context)) {
         void** from = (void**)context.Esp;
-        if (from < (void**)g_stackEnd) {
-            count = (void**)g_stackEnd - from;
+        if (from < (void**)w.stackEnd) {
+            count = (void**)w.stackEnd - from;
             if (count > (size_t)STACK_COPY) count = STACK_COPY;
             memcpy(copy, from, count * sizeof(void*));
         }
     }
     ResumeThread(thread);
     const unsigned at = context.Eip - (unsigned)(uintptr_t)g_base;
-    Log("stall: %u ms so far, at %08X%s, called from%s", waited, at < CODE_END_RVA ? at + BASE : (unsigned)context.Eip,
+    Log("stall: %s, %u ms so far, at %08X%s, called from%s", w.what, waited, at < CODE_END_RVA ? at + BASE : (unsigned)context.Eip,
         at < CODE_END_RVA ? "" : " outside the game", CallsOnStack(copy, copy + count).c_str());
+}
+
+static void Look(Watched& w)
+{
+    const HANDLE thread = w.thread;
+    const ULONGLONG last = w.last, now = GetTickCount64();
+    if (!thread || last >= g_until || now < last + STALL) return;
+    if (w.of != last) { w.of = last; w.samples = 0; w.next = now; }
+    if (w.samples >= SAMPLES || now < w.next) return;
+    ++w.samples;
+    w.next = now + AGAIN;
+    Sample(w, thread, (unsigned)(now - last));
 }
 
 static DWORD WINAPI Watch(void*)
 {
-    ULONGLONG of = 0, next = 0;
-    int samples = 0;
     for (;;) {
         Sleep(50);
-        const HANDLE thread = g_tickThread;
-        const ULONGLONG last = g_lastTick, now = GetTickCount64();
-        if (!thread || last >= g_until || now < last + STALL) continue;
-        if (of != last) { of = last; samples = 0; next = now; }
-        if (samples >= SAMPLES || now < next) continue;
-        ++samples;
-        next = now + AGAIN;
-        Sample(thread, (unsigned)(now - last));
+        Look(g_tick);
+        Look(g_picture);
     }
 }
 
@@ -80,17 +94,20 @@ void StartStall(unsigned char* exeBase)
     if (HANDLE thread = CreateThread(nullptr, 0, &Watch, nullptr, 0, nullptr)) CloseHandle(thread);
 }
 
-void StallTick()
+static void Beat(Watched& w)
 {
     if (!DetailedLog()) return;
-    const ULONGLONG now = GetTickCount64(), last = g_lastTick.exchange(now);
-    if (last && last < g_until && now - last >= STALL) Log("stall: over after %u ms", (unsigned)(now - last));
-    if (g_tickThread.load()) return;
+    const ULONGLONG now = GetTickCount64(), last = w.last.exchange(now);
+    if (last && last < g_until && now - last >= STALL) Log("stall: %s, over after %u ms", w.what, (unsigned)(now - last));
+    if (w.thread.load()) return;
     HANDLE own = nullptr;
     if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &own, 0, FALSE, DUPLICATE_SAME_ACCESS)) return;
-    g_stackEnd = ((NT_TIB*)NtCurrentTeb())->StackBase;
-    g_tickThread = own;
+    w.stackEnd = ((NT_TIB*)NtCurrentTeb())->StackBase;
+    w.thread = own;
 }
+
+void StallTick() { Beat(g_tick); }
+void StallPicture() { Beat(g_picture); }
 
 void WatchStalls(const char* why)
 {

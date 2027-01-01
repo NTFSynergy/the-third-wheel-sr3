@@ -12,6 +12,7 @@
 #include "game_art.h"
 #include "menu.h"
 #include "pad.h"
+#include "stall.h"
 
 void Log(const char* fmt, ...); // main.cpp
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -223,6 +224,7 @@ static void Draw(IDXGISwapChain* sc)
 
 static HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
 {
+    StallPicture();
     if (!(flags & DXGI_PRESENT_TEST)) Draw(sc);
     return g_present(sc, sync, flags);
 }

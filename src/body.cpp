@@ -51,7 +51,9 @@ static const unsigned DRAW_CLOTHES_RVA = 0x009ED110 - BASE; // cdecl(human, posi
 static const unsigned MOVE_CLOTHES_RVA = 0x009EE610 - BASE; // cdecl(human, slot or -1)
 static const unsigned SET_RVA = 0x0049D040 - BASE; // cdecl(name): a set of animations, null if there is none
 static const unsigned P_WOMAN = 0xA41;  // he himself
-static const unsigned P_HEELS = 0x1B4C; // he wears shoes with heels; from +4 height, angle and two more
+static const unsigned P_HEELS = 0x1B4C; // he wears shoes with heels; +1 never; from +4 height, angle and two more
+static const unsigned HEELS_RVA = 0x00999C10 - BASE; // cdecl(human): notes them, before every picture
+static const unsigned B_LOOK = 0x04, B_READY = 0x0C, B_LIFT = 0x1C, LOOK_ANGLE = 0x1C, LOOK_HEIGHT = 0x20;
 static const unsigned B_SKELETON = 0x10, S_SET = 0x30;
 // The three screens for changing him: surgeon and a new character, clothes, and one more the
 // game treats the same way. Bit 1: open, 2: closing, 4: ready.
@@ -500,37 +502,72 @@ static void __cdecl MoveClothesDetour(void* human, int slot)
 
 // ---- Feet ----
 
-// Shoes with heels turn the feet and lift him, by numbers the game keeps for him when he puts
-// them on. The feet of other bodies already fit their shoes, so they are kept here meanwhile.
-struct Heels { unsigned char on; float numbers[4]; };
-static Heels g_heels;
-static bool  g_heelsKept = false;
-static int   g_heelsLogged = 0;
+// Before every picture the game notes how much somebody's shoes lift him and turn his feet:
+// for other people from their model, for the player from the shoes he has on. With another
+// body it has to be the model for him too. The numbers of his own shoes are put back for the
+// game's function, because it compares them with what he wears.
+struct Heels { unsigned char on; float numbers[4]; }; // height, angle, height now and wanted
+typedef void (__cdecl* HeelsFn)(void* human);
+static HeelsFn g_originalHeels = nullptr;
+static Heels   g_ownHeels;
+static std::atomic<void*> g_heelsOf(nullptr); // whose numbers are in g_ownHeels
+static std::atomic<bool>  g_heelsReport(false);
 
-// Also every tick, in case the game sets them again.
-static void TakeHeels(unsigned char* player)
+static Heels ReadHeels(void* human)
 {
-    Heels now = { At<unsigned char>(player, P_HEELS), {} };
-    memcpy(now.numbers, player + P_HEELS + 4, sizeof(now.numbers));
-    const float none[4] = {};
-    if (!now.on && !memcmp(now.numbers, none, sizeof(none))) return;
-    if (DetailedLog() && g_heelsLogged < 5) {
-        ++g_heelsLogged;
-        Log("body: heels %d, %.3f %.3f %.3f %.3f taken off%s", now.on, now.numbers[0], now.numbers[1], now.numbers[2], now.numbers[3],
-            g_heelsKept ? ", the game had put them back" : "");
-    }
-    g_heels = now;
-    g_heelsKept = true;
-    At<unsigned char>(player, P_HEELS) = 0;
-    memset(player + P_HEELS + 4, 0, sizeof(now.numbers));
+    Heels h = { At<unsigned char>(human, P_HEELS), {} };
+    memcpy(h.numbers, (char*)human + P_HEELS + 4, sizeof(h.numbers));
+    return h;
 }
 
-static void OwnHeels(unsigned char* player)
+static void WriteHeels(void* human, const Heels& h)
 {
-    if (!g_heelsKept) return;
-    g_heelsKept = false;
-    At<unsigned char>(player, P_HEELS) = g_heels.on;
-    memcpy(player + P_HEELS + 4, g_heels.numbers, sizeof(g_heels.numbers));
+    At<unsigned char>(human, P_HEELS) = h.on;
+    memcpy((char*)human + P_HEELS + 4, h.numbers, sizeof(h.numbers));
+}
+
+static void HeelsOfModel(void* body, float& height, float& degrees)
+{
+    height = degrees = 0.0f;
+    void* look = At<unsigned char>(body, B_READY) == 1 ? At<void*>(body, B_LOOK) : nullptr;
+    if (!look) return;
+    const float h = At<float>(look, LOOK_HEIGHT), a = At<float>(look, LOOK_ANGLE);
+    if (h >= 0.0f && h < 0.5f && a >= 0.0f && a < 90.0f) { height = h; degrees = a; }
+}
+
+static void __cdecl HeelsDetour(void* human)
+{
+    const bool kept = human && human == g_heelsOf;
+    if (kept) {
+        // Switched off by a scene that is over: as the game does then, have them noted anew.
+        if (!g_ownHeels.on && !At<unsigned char>(human, P_HEELS + 1)) g_ownHeels.numbers[0] = 0.0f;
+        WriteHeels(human, g_ownHeels);
+    }
+    g_originalHeels(human);
+    void* body = human && Hidden(human) ? At<void*>(human, P_BODY) : nullptr;
+    if (!body) {
+        if (kept) g_heelsOf = nullptr;
+        return;
+    }
+    g_ownHeels = ReadHeels(human);
+    g_heelsOf = human;
+    float height, degrees;
+    HeelsOfModel(body, height, degrees);
+    const bool on = (height > 0.0f || degrees > 0.0f) && !At<unsigned char>(human, P_HEELS + 1); // some scenes want none
+    if (!on) height = degrees = 0.0f;
+    WriteHeels(human, { on, { height, degrees * 0.0174533f, height, height } });
+    At<float>(body, B_LIFT) = height;
+}
+
+// For the log, from the tick.
+static void ReportHeels(void* player)
+{
+    if (!g_heelsReport || g_heelsOf != player) return;
+    g_heelsReport = false;
+    float height, degrees;
+    HeelsOfModel(At<void*>(player, P_BODY), height, degrees);
+    Log("body: heels of the model %.3f high, %.0f degrees; of the own shoes %.3f, %.0f", height, degrees,
+        g_ownHeels.numbers[0], g_ownHeels.numbers[1] * 57.29578f);
 }
 
 // ---- Animations ----
@@ -608,6 +645,12 @@ void StartBody(unsigned char* exeBase)
         if (s == MH_OK) s = MH_EnableHook(move);
         Log("hide clothes hooks: %s", MH_StatusToString(s));
     }
+    if (s == MH_OK) {
+        target = exeBase + HEELS_RVA;
+        s = MH_CreateHook(target, (void*)&HeelsDetour, (void**)&g_originalHeels);
+        if (s == MH_OK) s = MH_EnableHook(target);
+        Log("heels hook: %s", MH_StatusToString(s));
+    }
     target = exeBase + DELETE_RVA; // only for the log
     if (DetailedLog() && MH_CreateHook(target, (void*)&DeleteDetour, (void**)&g_originalDelete) == MH_OK) MH_EnableHook(target);
     if (s != MH_OK) TurnOff(Feature::Body, "A hook failed");
@@ -638,7 +681,6 @@ static void GiveBack(unsigned char* player)
     WatchStalls("the own body");
     ClothesToOwnBones(player);
     OwnAnimations(player);
-    OwnHeels(player);
     OwnParts(player);
     Log("body: head off");
     Call<void>(GIVE_BACK_RVA, (void*)player, 1);
@@ -665,8 +707,7 @@ static void Change(unsigned char* player, void* definition)
         return;
     }
     GiveAnimations(player, BODIES[g_chosen].woman);
-    if (!g_current) g_heelsLogged = 0;
-    TakeHeels(player);
+    g_heelsReport = DetailedLog();
     PutOnHead(player, (unsigned char*)definition);
     SetGrips(player, (unsigned char*)definition);
     PutOnExtras(player, (unsigned char*)definition);
@@ -722,7 +763,6 @@ void UpdateBody(bool coop)
         g_headRig = NONE;
         g_items.clear(); // went with him
         g_set = nullptr;
-        g_heelsKept = false;
         g_afterShop = 0;
         g_current = g_chosen = 0;
         Stop("own one after a load");
@@ -733,14 +773,13 @@ void UpdateBody(bool coop)
             At<void*>(At<void*>(At<void*>(player, P_BODY), B_SKELETON), S_SET) =
                 Call<void*>(SET_RVA, At<unsigned char>(player, P_WOMAN) ? "PLYF" : "PLYM"); // it took ours over
         g_set = nullptr;
-        OwnHeels(player);
         OwnParts(player);
         FindAimBones(player);
         g_current = g_chosen = 0;
         Stop("the game gave the own one back");
         return;
     }
-    if (g_current) TakeHeels(player);
+    ReportHeels(player);
     WatchAim(player);
     if (coop) g_chosen = g_afterShop = 0;
     UpdateShop(player);
