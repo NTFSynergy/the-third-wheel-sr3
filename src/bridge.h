@@ -33,6 +33,7 @@ enum class Command {
     SendAllHome,
     FollowerLimit,  // i = number, 0 = as in the game
     Voice,          // i = index for VoiceName()
+    Suit,           // i = index in ReadSuits()
     AddCash,        // i = dollars
     StepTimeStage,  // i = 1 or -1
     GameCheatOn, GameCheatOff    // i = index in ReadGameCheats(), f = vehicle

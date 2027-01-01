@@ -16,6 +16,7 @@
 #include "pad.h"
 #include "settings.h"
 #include "homies.h"
+#include "suits.h"
 #include "voice.h"
 #include "showroom.h"
 #include "teleport.h"
@@ -475,6 +476,23 @@ static void CheatRows(const std::vector<GameCheat>& cheats, Section section)
     }
 }
 
+static void DrawSuits()
+{
+    const Need need(Feature::Suits);
+    const std::vector<Suit> suits = ReadSuits();
+    if (suits.size() < 2) return;
+    static int suit = 0;
+    static double chosen = -1.0;
+    if (ImGui::GetTime() - chosen > 0.5) suit = CurrentSuit(); // the game can take it off
+    static std::string help;
+    help = suit ? suits[suit].label + ". Comes off when you load" : "Replaces all your clothes. The save keeps your own clothes";
+    const int count = (int)suits.size(), step = Step("Full suit", suits[suit].label.c_str(), help.c_str());
+    if (!step) return;
+    do suit = (suit + step + count) % count; while (!suits[suit].usable);
+    chosen = ImGui::GetTime();
+    PostCommand(Command::Suit, suit);
+}
+
 static void DrawPlayer(const std::vector<GameCheat>& cheats)
 {
     BitToggle("God mode", PLAYER_INVULNERABLE, "Only you. Vehicles have their own No damage");
@@ -496,14 +514,17 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
     CheatChoice("Player size", cheats, sizes, "Normal", NULL);
     {
         const Need need(Feature::Voice);
-        static int voice = 0, used = 0;
+        static int voice = 0;
+        static double chosen = -1.0;
+        if (ImGui::GetTime() - chosen > 0.5) voice = CurrentVoice(); // the game may not have had it
         std::vector<const char*> names;
         for (int i = 0; i < VoiceCount(); ++i) names.push_back(VoiceName(i));
-        Choice("Voice", voice, names.data(), (int)names.size(), "What you shout while playing, not the talking in missions");
-        static char help[64];
-        snprintf(help, sizeof(help), "Now: %s", VoiceName(used));
-        if (Push("Use this voice", "Use", help)) PostCommand(Command::Voice, used = voice);
+        if (Choice("Voice", voice, names.data(), (int)names.size(), "What you shout while playing, not the talking in missions")) {
+            chosen = ImGui::GetTime();
+            PostCommand(Command::Voice, voice);
+        }
     }
+    DrawSuits();
     static const int CASH[] = { 10000, 100000, 1000000 };
     static const char* const CASH_NAMES[] = { "Cash $10,000", "Cash $100,000", "Cash $1,000,000" };
     for (int i = 0; i < 3; ++i)

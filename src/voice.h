@@ -7,6 +7,7 @@
 // Any thread. 0 is the player's own.
 int         VoiceCount();
 const char* VoiceName(int index); // as shown
+int         CurrentVoice();
 
 void StartVoice(unsigned char* exeBase);
 

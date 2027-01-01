@@ -10,7 +10,7 @@ bool IsKnownGame(unsigned char* exeBase);
 // them needs, only that one is switched off.
 enum class Feature {
     Core, Notoriety, Timers, Allies, World, Spawning, Driving, FireRate, Armory, DualWield,
-    ExtraVehicles, Upgrades, Teleport, Homies, Voice, Count
+    ExtraVehicles, Upgrades, Teleport, Homies, Voice, Suits, Count
 };
 bool Works(Feature f); // any thread
 void TurnOff(Feature f, const char* why);

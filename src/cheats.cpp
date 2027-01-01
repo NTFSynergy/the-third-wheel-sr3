@@ -7,6 +7,7 @@
 #include <string.h>
 #include "MinHook.h"
 #include "cheats.h"
+#include "suits.h"
 #include "vehicles.h"
 #include "version_check.h"
 
@@ -491,6 +492,7 @@ static void TableCheatsOff(unsigned char* exeBase)
 static void __cdecl ResetDetour()
 {
     Log("cheat reset by the game");
+    SuitsAfterLoad();
     TableCheatsOff(g_hookBase);
     g_originalReset();
 }
