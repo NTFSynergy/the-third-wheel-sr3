@@ -24,10 +24,6 @@ static const unsigned BASE = 0x00400000;
 static const unsigned UNLOAD_RVA = 0x00BBB090 - BASE;
 static const unsigned UNLOADED_RVA = 0x05D29CA9 - BASE, UNLOAD_COUNT_RVA = 0x05D29CA0 - BASE;
 static const unsigned MAIN_THREAD_RVA = 0x04732114 - BASE; // the only one that may do it
-// A model in memory counts its users (a short, its first field) and goes with the last one.
-static const unsigned USE_RVA = 0x00DB40E0 - BASE, LEAVE_RVA = 0x00DB3D10 - BASE, STATE_RVA = 0x00DB3DA0 - BASE; // cdecl(it)
-static const unsigned D_CONTAINER = 0xD8;
-static const int IN_MEMORY = 3;
 static const unsigned NEW_PLAYER_RVA = 0x009DDB90 - BASE; // this = what he is made from, (person or null, local)
 static const unsigned CHANGE_RVA     = 0x009E2AD0 - BASE; // cdecl(player, hash of the person, hash of the animations, tell co-op)
 static const unsigned GIVE_BACK_RVA  = 0x009E2E00 - BASE; // cdecl(player, 1)
@@ -154,29 +150,13 @@ static void Release(unsigned& request)
 }
 
 // Not at once: what was drawn last may still use the model.
-struct Old { unsigned request; void* model; ULONGLONG since; };
+struct Old { unsigned request; ULONGLONG since; };
 static std::vector<Old> g_old;
-
-static void* g_model = nullptr; // of the body he has, with us as one more user; null if not
 
 static void ReleaseLater(unsigned& request)
 {
-    if (request != NONE || g_model) g_old.push_back({ request, g_model, GetTickCount64() });
+    if (request != NONE) g_old.push_back({ request, GetTickCount64() });
     request = NONE;
-    g_model = nullptr;
-}
-
-static bool OnMainThread() { return GetCurrentThreadId() == At<DWORD>(g_base, MAIN_THREAD_RVA); }
-
-// So it stays when the game unloads everybody, as the game does for his own body (0x9DBCA7).
-static void KeepModel(void* definition)
-{
-    void* model = At<void*>(definition, D_CONTAINER);
-    if (!model || !OnMainThread() || Call<int>(STATE_RVA, model) != IN_MEMORY) { Log("body: the model cannot be kept"); return; }
-    const int users = At<short>(model, 0);
-    Call<void>(USE_RVA, model);
-    if (At<short>(model, 0) == users + 1) g_model = model;
-    else Log("body: the model is not kept, %d users", At<short>(model, 0));
 }
 
 static void ReleaseOld()
@@ -184,7 +164,6 @@ static void ReleaseOld()
     for (size_t i = 0; i < g_old.size();) {
         if (GetTickCount64() - g_old[i].since < 1000) { ++i; continue; }
         Release(g_old[i].request);
-        if (g_old[i].model) Call<void>(LEAVE_RVA, g_old[i].model);
         g_old.erase(g_old.begin() + i);
     }
 }
@@ -721,20 +700,16 @@ static bool Unloaded() { return At<unsigned char>(g_base, UNLOADED_RVA) != 0; }
 
 static void __cdecl UnloadDetour(const char* why)
 {
-    // The model of somebody else would go too, and the next picture of him would crash. It
-    // stays if we could keep it, else he gets his own body back.
+    // The model of somebody else would go too, and the next picture of him would crash.
     unsigned char* player = GetCurrentPlayer();
-    const bool will = !Unloaded() && At<int>(g_base, UNLOAD_COUNT_RVA) > 0 && OnMainThread();
+    const bool will = !Unloaded() && At<int>(g_base, UNLOAD_COUNT_RVA) > 0 && GetCurrentThreadId() == At<DWORD>(g_base, MAIN_THREAD_RVA);
     if (will && g_current && player && At<void*>(player, P_OWN_BODY) && !g_newPlayer) {
-        Log("body: the game unloads all people (%s), %s", why ? why : "?", g_model ? "this one stays" : "own body until they are back");
-        if (!g_model) {
-            const int again = g_chosen;
-            GiveBack(player);
-            g_afterShop = again;
-        }
+        Log("body: the game unloads all people (%s)", why ? why : "?");
+        const int again = g_chosen;
+        GiveBack(player);
+        g_afterShop = again;
     }
     g_originalUnload(why);
-    if (will && g_model) Log("body: after it: state %d, %d users", Call<int>(STATE_RVA, g_model), At<short>(g_model, 0));
 }
 
 void StartBody(unsigned char* exeBase)
@@ -837,7 +812,6 @@ static void Change(unsigned char* player, void* definition)
     g_aimLines = DetailedLog() ? 40 : 0;
     FindAimBones(player);
     ReleaseLater(g_request); // of the body before, now gone
-    KeepModel(definition);
     g_request = g_next;
     g_next = NONE;
     g_nextBody = 0;
@@ -853,26 +827,24 @@ static bool InShop()
     for (unsigned shop : SHOPS_RVA) now = now << 8 | At<unsigned char>(g_base, shop);
     if (now != last && DetailedLog()) Log("body: shop screens %06X", now);
     last = now;
-    return (now & 0x010101) != 0;
+    return (now & 0x010101) != 0 || Unloaded();
 }
 
 // The shops show him with his clothes and light him, which only works with his own body. He
-// gets it back while one is open.
+// gets it back while one is open, and while the game has unloaded all people for a cutscene.
 static void UpdateShop(unsigned char* player)
 {
     static ULONGLONG left = 0; // when the last one was open
     if (InShop()) {
         left = GetTickCount64();
         if (Call<char>(IN_VEHICLE_RVA, (void*)player)) return;
-        if (g_chosen && g_chosen != g_current) { g_afterShop = g_chosen.load(); Stop("waits until the shop is closed"); }
+        if (g_chosen && g_chosen != g_current) { g_afterShop = g_chosen.load(); Stop("waits until the shop is closed or the scene is over"); }
         if (!g_current) return;
         if (!g_afterShop && g_chosen) g_afterShop = g_current.load();
-        Log("body: a shop is open");
+        Log("body: a shop is open or a scene begins");
         GiveBack(player);
-    } else if (Unloaded()) {
-        left = GetTickCount64(); // nobody can be loaded now
     } else if (g_afterShop && GetTickCount64() - left > 1500) {
-        Log("body: the shop is closed, or people are back");
+        Log("body: the shop is closed or the scene is over");
         ChooseBody(g_afterShop);
     }
 }
@@ -914,7 +886,6 @@ void UpdateBody(bool coop)
         if (g_nextBody) Stop("as before");
         return;
     }
-    if (!coop && Unloaded()) { g_since = GetTickCount64(); return; } // in a cutscene, after it
     const ULONGLONG waited = GetTickCount64() - g_since;
     if (!coop && waited < 600) return; // until the choice stands still
     if (Call<char>(IN_VEHICLE_RVA, (void*)player) || Call<char>(IS_DEAD_RVA, (void*)player)) { g_since = GetTickCount64(); return; }
