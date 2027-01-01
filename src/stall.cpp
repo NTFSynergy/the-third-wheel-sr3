@@ -18,6 +18,7 @@ void Log(const char* fmt, ...); // main.cpp
 static const unsigned BASE = 0x00400000, CODE_END_RVA = 0x01000000 - BASE;
 static const unsigned STALL = 300, AGAIN = 200; // ms
 static const int SAMPLES = 10, STACK_COPY = 16000;
+static const unsigned HANGS = 15000, AGAIN_HANGING = 10000; // ms; a hang is looked at any time
 // While the game is slow: samples in a row, and how often that goes into the log.
 static const unsigned VERY_SLOW = 15, PROFILE_EVERY = 15; // pictures a second, ms
 static const int PROFILES = 60, MOST_SAMPLES = 400;
@@ -101,11 +102,12 @@ static void Look(Watched& w)
 {
     const HANDLE thread = w.thread;
     const ULONGLONG last = w.last, now = GetTickCount64();
-    if (!thread || last >= g_until || now < last + STALL) return;
+    const bool hangs = last && now >= last + HANGS;
+    if (!thread || (last >= g_until && !hangs) || now < last + STALL) return;
     if (w.of != last) { w.of = last; w.samples = 0; w.next = now; }
-    if (w.samples >= SAMPLES || now < w.next) return;
+    if (w.samples >= (hangs ? 2 : 1) * SAMPLES || now < w.next) return;
     ++w.samples;
-    w.next = now + AGAIN;
+    w.next = now + (hangs ? AGAIN_HANGING : AGAIN);
     Sample(w, thread, (unsigned)(now - last));
 }
 

@@ -186,7 +186,20 @@ static const Probe PROBES[] = {
     { 0x008C076B, CALL, 0x00DB3DA0, BODY }, // its state
     { 0x009BE76D, CALL, 0x004AAFB0, BODY }, // an animation by number
     { 0x006EF00F, CALL, 0x00981D60, BODY }, // a melee move by name
-    { 0x00984CAA, CALL, 0x005E5A20, BODY }, // the avatar's normal attack
+    { 0x0096BED9, CALL, 0x0096B6A0, BODY }, // a move hits something
+    { 0x005AD310, CALL, 0x0097C3F0, BODY }, // set somebody on fire
+    { 0x0096893F, CALL, 0x0094F960, BODY }, // on the same side
+    { 0x005E7129, CALL, 0x0094B070, BODY }, // place of the head
+    { 0x005A1DBA, CALL, 0x00529510, BODY }, // effect: fill in
+    { 0x0058EBDA, CALL, 0x005C3BF0, BODY }, // effect by name
+    { 0x005A1DE9, CALL, 0x005CDBC0, BODY }, // effect: play
+    { 0x005A1E9E, CALL, 0x005CE830, BODY }, // effect: stop
+    { 0x006D1022, CALL, 0x0048A830, BODY }, // sounds of a mission
+    { 0x006D1075, CALL, 0x0048AAD0, BODY }, // the same, off
+    { 0x00560989, CALL, 0x004897D0, BODY }, // sound name to number
+    { 0x00DB4230, CALL, 0x00DB3BE0, BODY }, // archives: move on
+    { 0x00DB7B22, CALL, 0x00DB7A00, BODY }, // archives: remove one
+    { 0x00DB3241, CALL, 0x00DB3D10, BODY }, // archives: one user less
     { 0x009F9CBE, CALL, 0x00BBB090, BODY }, // unload all people and vehicles
     { 0x00A3FAF6, CALL, 0x005E4B20, BODY }, // turn into the giant of Matt's fight and back
     { 0x005E4B91, CALL, 0x00BE2D00, BODY }, // find a person by name

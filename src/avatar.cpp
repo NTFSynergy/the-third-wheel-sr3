@@ -1,13 +1,18 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
+#include <math.h>
 #include <atomic>
 #include <string.h>
+#include <vector>
+#include "MinHook.h"
 #include "avatar.h"
 #include "body.h"
 #include "cheats.h"
+#include "protect.h"
 #include "settings.h"
 #include "suits.h"
 #include "tables.h"
+#include "version_check.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -36,17 +41,36 @@ static const unsigned ANIMATION_RVA  = 0x004AAFB0 - BASE; // cdecl(number), null
 static const unsigned P_BODY = 0xD24, B_SKELETON = 0x10;
 static const unsigned S_SET = 0x30, S_GROUP = 0x44, S_COUNT = 0x48, S_PLAYS = 0x4C; // what it plays, each:
 static const unsigned PLAYS_SIZE = 0x84, PLAYS_ACTION = 0x08, PLAYS_BITS = 0x80;     // its number first
-// The normal attack takes one of two moves at random. Others have effects of their own.
+// His attacks: fists are the player's ordinary punches with other animations, which go over people's heads.
 static const unsigned MOVE_RVA = 0x00981D60 - BASE; // cdecl(name): number of a melee move, -1 if there is none
-static const unsigned NORMAL_B_RVA = 0x048A7024 - BASE, NORMAL_A_RVA = 0x048A7028 - BASE; // numbers, short
-static const char* const NORMAL_A = "Avatar-P_Attack_A", * const NORMAL_B = "Avatar-P_Attack_B";
-static const unsigned MOVES_RVA = 0x05A32FB8 - BASE, MOVE_COUNT_RVA = 0x05A32FBC - BASE, MOVE_SIZE = 0x11C; // the first is a pointer
-static const unsigned M_ACTION = 0x24, M_FORCE = 0x48, M_DAMAGE = 0x4C, M_DAMAGE_PLAYER = 0x50, M_LIMB = 0xF0, M_BITS = 0xF8;
-static const unsigned P_MOVE = 0x1358, P_HITS = 0x13C8, P_FIST = 0x14B0, P_PLACE = 0x40; // the third is what does the hitting
-static const unsigned WAVE_RVA = 0x048A6FF8 - BASE; // numbers of the shockwave
-static const char* const ATTACKS[] = { "Fists", "Shockwave", "Stomp", "Fireballs", "Flames" };
-static const char* const MOVES[]   = { NORMAL_A, "Avatar_Attack_Shockwave", "Avatar_Attack_Stomp", "Avatar_Attack_Fireballs", "Avatar-P_Attack_Flame" };
-ONE_FOR_EACH(MOVES, CountOf(ATTACKS));
+static const char* const FIST = "Avatar-P_Attack_A", * const STOMP = "Avatar_Attack_Stomp", * const FLAME = "Avatar-P_Attack_Flame", * const DASH = "Avatar-P_Dash";
+static const unsigned HIT_RVA        = 0x0096B6A0 - BASE; // cdecl(what, who, place, direction out of it, weapon, -1, 0): a move hits something
+static const unsigned IGNITE_RVA     = 0x0097C3F0 - BASE; // cdecl(human, who, 0, 0, 0, 0, 0)
+static const unsigned SAME_SIDE_RVA  = 0x0094F960 - BASE; // cdecl(human, human)
+static const unsigned SET_SPEED_RVA  = 0x00AB8430 - BASE; // cdecl(vehicle, metres a second)
+static const unsigned EFFECT_FIND_RVA = 0x005C3BF0 - BASE; // cdecl(name), -1 if there is none
+static const unsigned EFFECT_INIT_RVA = 0x00529510 - BASE; // this = effect, (number, place, matrix)
+static const unsigned EFFECT_PLAY_RVA = 0x005CDBC0 - BASE; // cdecl(effect), returns its handle
+static const unsigned EFFECT_STOP_RVA = 0x005CE830 - BASE; // cdecl(handle, 0, 1)
+static const unsigned HEAD_RVA       = 0x0094B070 - BASE; // this = human, (out place, 0)
+static const unsigned WORLD_RVA = 0x065382B4 - BASE, W_OBJECTS = 0x58, W_KINDS = 0x64; // kinds: 12 each, numbers and how many
+static const int      VEHICLE = 0x07, PERSON = 0x22;
+static const unsigned O_HANDLE = 0x08, O_PLACE = 0x40, O_MATRIX = 0x4C, O_AHEAD = 0x64;
+static const unsigned P_MOVE = 0x1358, P_FIST = 0x14B0, P_MELEE = 0x1B70, P_BITS = 0x1C98, VERY_STRONG = 0x80000000;
+static const unsigned WAVE_RVA = 0x012F0790 - BASE; // first byte: the game's own shockwave of a stomp is on its way
+static const float    FIST_TIMES = 10; // a hit of his does 20, which is meant for other giants
+// The sounds of his mission.
+static const unsigned MISSION_BANK_RVA = 0x006D1022 - BASE; // where a mission loads its own, with the object for it
+static const unsigned BANK_LOAD_RVA   = 0x0048A830 - BASE; // this = that object, (number of the name), 1 if it did
+static const unsigned BANK_UNLOAD_RVA = 0x0048AAD0 - BASE; // the same way
+static const unsigned SOUND_NAME_RVA  = 0x004897D0 - BASE; // cdecl(name): its number
+static const char* const BANKS[] = { "m16", "mission_m16", "m16_mission", "mis_m16", "sfx_m16", "avatar" }; // the name is a guess
+// A load throws out every archive and waits for its last user, which would be us.
+static const unsigned PUMP_RVA   = 0x00DB3BE0 - BASE; // cdecl(one only, ?): moves archives on, also called in such a wait
+static const unsigned THROW_RVA  = 0x00DB7A00 - BASE; // cdecl(archive): waits until nobody uses it, then removes it
+static const unsigned UNLOAD_RVA = 0x00DB3D10 - BASE; // cdecl(archive): one user less
+static const unsigned PLAYER_RVA = 0x05A3637C - BASE; // pointer
+static const unsigned MAIN_THREAD_RVA = 0x04732114 - BASE;
 static const unsigned D_MESH = 0x08, D_MODEL = 0xD8; // definition
 static const unsigned P_DEFINITION = 0xF4, P_STANCE = 0xCC8, P_MOVE_BITS = 0x15C5, P_CARRIES = 0x1B78;
 static const int      AVATAR_STANCE = 0x10, MOVE_STANCE = 0x0C; // the second while it attacks, with bit 4
@@ -57,13 +81,12 @@ static const char     MISSION[] = "m16"; // his animations and effects are in no
 
 static unsigned char* g_base = nullptr;
 static std::atomic<bool> g_wanted(false), g_on(false);
-static std::atomic<int>  g_attack(0);
-static bool      g_changedMoves = false;
 static void*     g_definition = nullptr;
 static void*     g_ownDefinition = nullptr;
 static unsigned  g_request = NONE, g_old = NONE; // the second is given up a little later
 static ULONGLONG g_since = 0, g_oldSince = 0, g_turned = 0;
 static void*     g_archive = nullptr; // of the mission, while we are one of its users
+static bool      g_hooked = false; // without the hooks a load would hang
 
 template <class T> static T& At(const void* p, unsigned offset) { return *(T*)((char*)p + offset); }
 template <class R, class... A> static R Call(unsigned rva, A... args)
@@ -73,7 +96,6 @@ template <class R, class... A> static R Call(unsigned rva, A... args)
 
 bool AvatarWanted() { return g_wanted; }
 bool AvatarOn() { return g_on; }
-void StartAvatar(unsigned char* exeBase) { g_base = exeBase; }
 
 // What was drawn last may still use the model.
 static void ReleaseOld(bool now)
@@ -85,38 +107,52 @@ static void ReleaseOld(bool now)
 
 static int Move(const char* name) { return (short)Call<int>(MOVE_RVA, name); }
 
-// Only while he is Bahamut, his mission has the game's own.
-static void SetMoves(int attack)
+// ---- The sounds of the mission ----
+
+static unsigned g_bank = 0;
+static void*    g_banks = nullptr;
+
+static bool Bank(unsigned rva, unsigned number)
 {
-    const int a = Move(NORMAL_A), b = Move(NORMAL_B), other = Move(MOVES[attack]);
-    short& nowA = At<short>(g_base, NORMAL_A_RVA);
-    short& nowB = At<short>(g_base, NORMAL_B_RVA);
-    if (a == -1 || b == -1 || other == -1 || (!g_changedMoves && (nowA != a || nowB != b))) {
-        Log("bahamut: moves are %d and %d, expected %d and %d, %s is %d: not changed", nowA, nowB, a, b, MOVES[attack], other);
-        g_attack = 0;
-        return;
-    }
-    nowA = (short)(attack ? other : a);
-    nowB = (short)(attack ? other : b);
-    g_changedMoves = attack != 0;
-    Log("bahamut: attack %s, moves %d and %d", ATTACKS[attack], nowA, nowB);
+    return (((unsigned (__thiscall*)(void*, unsigned))(g_base + rva))(g_banks, number) & 0xFF) != 0;
 }
 
-int  AvatarAttackCount() { return CountOf(ATTACKS); }
-const char* const* AvatarAttackNames() { return ATTACKS; }
-int  AvatarAttack() { return g_attack; }
-void ChooseAvatarAttack(int attack)
+static void LoadSounds()
 {
-    if (attack < 0 || attack >= CountOf(ATTACKS)) return;
-    g_attack = attack;
-    if (g_on) SetMoves(attack);
+    if (g_bank) return;
+    if (!g_banks) {
+        const unsigned char* call = g_base + MISSION_BANK_RVA; // mov ecx, object, just before it
+        for (int back : { 5, 6 }) if (!g_banks && call[-back] == 0xB9) g_banks = At<void*>(call - back, 1);
+        if (!g_banks) { Log("bahamut: no sounds, the code before the call is %02X %02X %02X %02X %02X %02X", call[-6], call[-5], call[-4], call[-3], call[-2], call[-1]); return; }
+    }
+    for (const char* name : BANKS) {
+        const unsigned number = Call<unsigned>(SOUND_NAME_RVA, name);
+        const bool loaded = Bank(BANK_LOAD_RVA, number);
+        Log("bahamut: sounds %s (%08X)%s", name, number, loaded ? " loaded" : ": none, or no room");
+        if (loaded) { g_bank = number; return; }
+    }
+}
+
+static void UnloadSounds()
+{
+    if (g_bank) Bank(BANK_UNLOAD_RVA, g_bank);
+    g_bank = 0;
+}
+
+static unsigned long long g_flames = 0; // the effect
+
+static void StopFlames()
+{
+    if (g_flames) Call<void>(EFFECT_STOP_RVA, g_flames, 0, 1);
+    g_flames = 0;
 }
 
 static void Stop(const char* why)
 {
     Log("bahamut: %s", why);
     g_wanted = g_on = false;
-    if (g_changedMoves) SetMoves(0);
+    UnloadSounds();
+    StopFlames();
     if (g_request == NONE) return;
     ReleaseOld(true);
     g_old = g_request;
@@ -134,9 +170,10 @@ void WantAvatar(bool on)
 
 // Straight from the game's archives. Its own way, swapping in a part of the city, only
 // works while the mission runs. Nothing of it gets into the save. Stays in memory until the
-// game ends: given up once, it does not load a second time.
+// next load: given up before that, it does not load a second time.
 static bool LoadMission()
 {
+    if (!g_hooked) { Log("bahamut: not without the hooks for a load"); return false; }
     if (g_archive) {
         const int state = Call<int>(STATE_RVA, g_archive), users = At<short>(g_archive, 0);
         if (state != IN_MEMORY) Log("bahamut: archive %s is no longer there: state %d, %d users", MISSION, state, users);
@@ -152,6 +189,47 @@ static bool LoadMission()
         Call<int>(STATE_RVA, archive), At<short>(archive, 0), taken ? "" : ", refused");
     if (At<short>(archive, 0) > users) g_archive = archive;
     return g_archive != nullptr;
+}
+
+// Inside the game's load, which would otherwise wait for us for ever (test 37).
+static void GiveUpMission(const char* why)
+{
+    void* archive = g_archive;
+    g_archive = nullptr;
+    Log("bahamut: archive %s given back, %s: state %d, %d users", MISSION, why, Call<int>(STATE_RVA, archive), At<short>(archive, 0));
+    if (At<short>(archive, 0) > 0) Call<void>(UNLOAD_RVA, archive);
+}
+
+static int (__cdecl* g_originalThrow)(void*) = nullptr;
+static int __cdecl ThrowDetour(void* archive)
+{
+    if (archive && archive == g_archive) GiveUpMission("the game removes it");
+    return g_originalThrow(archive);
+}
+
+static std::atomic<ULONGLONG> g_lastTick(0);
+static unsigned (__cdecl* g_originalPump)(int, int) = nullptr;
+static unsigned __cdecl PumpDetour(int one, int other)
+{
+    if (g_archive && !At<void*>(g_base, PLAYER_RVA) && GetCurrentThreadId() == At<DWORD>(g_base, MAIN_THREAD_RVA)
+        && GetTickCount64() - g_lastTick > 2000) GiveUpMission("no player for 2 s");
+    return g_originalPump(one, other);
+}
+
+static MH_STATUS Hook(unsigned rva, void* detour, void** original)
+{
+    const MH_STATUS s = MH_CreateHook(g_base + rva, detour, original);
+    return s == MH_OK ? MH_EnableHook(g_base + rva) : s;
+}
+
+void StartAvatar(unsigned char* exeBase)
+{
+    g_base = exeBase;
+    if (!Works(Feature::Body)) return;
+    MH_STATUS s = Hook(THROW_RVA, (void*)&ThrowDetour, (void**)&g_originalThrow);
+    if (s == MH_OK) s = Hook(PUMP_RVA, (void*)&PumpDetour, (void**)&g_originalPump);
+    Log("bahamut: hooks for a load: %s", MH_StatusToString(s));
+    g_hooked = s == MH_OK;
 }
 
 static bool MissionLoaded() { return g_archive && Call<int>(STATE_RVA, g_archive) == IN_MEMORY; }
@@ -181,42 +259,139 @@ static void TellAnimations(unsigned char* player)
     }
 }
 
-// For the detailed log: what the game knows about his attacks, and whether they reach anybody.
-static void TellMoves()
+// ---- His attacks ----
+
+namespace {
+struct Attack {
+    int       move = -1;
+    ULONGLONG since = 0;
+    float     low = 0, high = 0; // of the fist, above his feet
+    bool      landed = false, flames = false;
+    int       hits = 0;
+    std::vector<unsigned long long> done; // who was hit by this move
+};
+}
+static Attack g_attack;
+
+// As if the game had found out that the move hits it: damage, sound, pain, crime. Cars and people fly.
+static void Strike(unsigned char* player, unsigned char* what, bool vehicle, const float* away)
 {
-    const unsigned char* moves = At<unsigned char*>(g_base, MOVES_RVA);
-    const int count = At<int>(g_base, MOVE_COUNT_RVA);
-    if (!DetailedLog() || !moves) return;
-    for (const char* name : { NORMAL_A, NORMAL_B, MOVES[1], MOVES[2], MOVES[3], MOVES[4] }) {
-        const int n = Move(name);
-        if (n < 0 || n >= count) { Log("bahamut: move %s: %d", name, n); continue; }
-        const unsigned char* m = moves + n * MOVE_SIZE;
-        Log("bahamut: move %d %s: action %d, damage %.1f, to players %.1f, force %.1f, limb %d, bits %X", n, name, At<int>(m, M_ACTION),
-            At<float>(m, M_DAMAGE), At<float>(m, M_DAMAGE_PLAYER), At<float>(m, M_FORCE), At<int>(m, M_LIMB), At<unsigned>(m, M_BITS));
+    alignas(16) float place[4] = { At<float>(what, O_PLACE), At<float>(what, O_PLACE + 4) + 1, At<float>(what, O_PLACE + 8), 0 };
+    alignas(16) float back[4] = { -away[0], 0, -away[1], 0 };
+    const short    move = At<short>(player, P_MOVE);
+    const float    melee = At<float>(player, P_MELEE);
+    const unsigned strong = At<unsigned>(player, P_BITS) & VERY_STRONG;
+    At<short>(player, P_MOVE) = (short)Move(FIST);
+    At<float>(player, P_MELEE) = melee * FIST_TIMES;
+    At<unsigned>(player, P_BITS) |= VERY_STRONG; // otherwise vehicles do not mind
+    Call<void>(HIT_RVA, (void*)what, (void*)player, (float*)place, (float*)back, nullptr, -1, 0);
+    At<short>(player, P_MOVE) = move;
+    At<float>(player, P_MELEE) = melee;
+    if (!strong) At<unsigned>(player, P_BITS) &= ~VERY_STRONG;
+    if (vehicle) {
+        alignas(16) float speed[4] = { away[0] * 9, 4, away[1] * 9, 0 };
+        Call<void>(SET_SPEED_RVA, (void*)what, (float*)speed);
     }
-    const float* wave = &At<float>(g_base, WAVE_RVA);
-    Log("bahamut: shockwave %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f", wave[0], wave[1], wave[2], wave[3], wave[4], wave[5], wave[6], wave[7]);
 }
 
-static void TellHits(unsigned char* player)
+// inside(ahead, aside, distance, more room for vehicles) decides, each one once for a move.
+template <class F> static void Reach(unsigned char* player, bool fire, F inside)
 {
-    static int move = -1, hits = 0, told = 0;
-    static float low = 0, high = 0;
-    if (!DetailedLog()) return;
-    const int now = At<short>(player, P_MOVE);
-    if (now != move) {
-        if (move != -1 && told++ < 60)
-            Log("bahamut: move %d over, fist %.2f to %.2f m above his feet, %d hit", move, low, high, hits);
-        move = now;
-        hits = 0;
-        low = 1000;
-        high = -1000;
+    const void* world = At<void*>(g_base, WORLD_RVA);
+    unsigned char** objects = world ? At<unsigned char**>(world, W_OBJECTS) : nullptr;
+    if (!objects) return;
+    float ax = At<float>(player, O_AHEAD), az = At<float>(player, O_AHEAD + 8);
+    const float length = sqrtf(ax * ax + az * az);
+    if (length < 0.01f) return;
+    ax /= length;
+    az /= length;
+    std::vector<unsigned long long> found; // hitting one may remove others
+    for (int kind : { PERSON, VEHICLE }) {
+        if (fire && kind == VEHICLE) continue;
+        const unsigned short* numbers = At<unsigned short*>(world, W_KINDS + kind * 12);
+        const int count = At<int>(world, W_KINDS + kind * 12 + 8);
+        for (int i = 0; numbers && i < count && i < 2000; ++i) {
+            unsigned char* o = objects[numbers[i]];
+            if (!o || o == player) continue;
+            const float x = At<float>(o, O_PLACE) - At<float>(player, O_PLACE), y = At<float>(o, O_PLACE + 4) - At<float>(player, O_PLACE + 4),
+                        z = At<float>(o, O_PLACE + 8) - At<float>(player, O_PLACE + 8);
+            if (fabsf(y) > 4 || !inside(x * ax + z * az, fabsf(x * az - z * ax), sqrtf(x * x + z * z), kind == VEHICLE ? 1.5f : 0.0f)) continue;
+            found.push_back(At<unsigned long long>(o, O_HANDLE));
+        }
+    }
+    for (unsigned long long handle : found) {
+        bool done = false;
+        for (unsigned long long d : g_attack.done) done = done || d == handle;
+        unsigned char* o = done ? nullptr : (unsigned char*)ObjectFromHandle((const unsigned*)&handle);
+        if (!o) continue;
+        g_attack.done.push_back(handle);
+        const bool vehicle = At<unsigned char>(o, 0x34) == VEHICLE;
+        if (!vehicle && ((Call<unsigned>(IS_DEAD_RVA, (void*)o) & 0xFF) || (Call<unsigned>(IN_VEHICLE_RVA, (void*)o) & 0xFF)
+            || (Call<unsigned>(SAME_SIDE_RVA, (void*)player, (void*)o) & 0xFF))) continue;
+        ++g_attack.hits;
+        if (fire) { Call<void>(IGNITE_RVA, (void*)o, (void*)player, 0, 0, 0, 0, 0); continue; }
+        float away[2] = { At<float>(o, O_PLACE) - At<float>(player, O_PLACE), At<float>(o, O_PLACE + 8) - At<float>(player, O_PLACE + 8) };
+        const float far_ = sqrtf(away[0] * away[0] + away[1] * away[1]);
+        if (far_ > 0.1f) { away[0] /= far_; away[1] /= far_; } else { away[0] = ax; away[1] = az; }
+        Strike(player, o, vehicle, away);
+    }
+}
+
+// The effect belongs to a weapon he only has in the mission, so it is played here.
+static void StartFlames(unsigned char* player)
+{
+    alignas(16) float place[4] = {};
+    ((float* (__thiscall*)(void*, float*, int))(g_base + HEAD_RVA))(player, place, 0);
+    for (int i = 0; i < 3; ++i) place[i] += At<float>(player, O_AHEAD + i * 4);
+    const int number = Call<int>(EFFECT_FIND_RVA, "VFX_Avatar_FlameBreath");
+    Log("bahamut: flames are effect %d, %.1f m above his feet", number, place[1] - At<float>(player, O_PLACE + 4));
+    if (number == -1) return;
+    alignas(16) static unsigned char effect[0x200];
+    memset(effect, 0, sizeof(effect));
+    ((void* (__thiscall*)(void*, int, const float*, const void*))(g_base + EFFECT_INIT_RVA))(effect, number, place, player + O_MATRIX);
+    StopFlames();
+    g_flames = Call<unsigned long long>(EFFECT_PLAY_RVA, (void*)effect);
+}
+
+static void UpdateAttack(unsigned char* player)
+{
+    static int told = 0;
+    Attack& a = g_attack;
+    const ULONGLONG now = GetTickCount64();
+    const int move = At<short>(player, P_MOVE);
+    const auto stomp = [](float, float, float distance, float more) { return distance < 9 + more; };
+    if (move != a.move) {
+        if (a.move != -1) {
+            if (a.move == Move(STOMP) && a.high > 8 && !a.landed) Reach(player, false, stomp);
+            StopFlames();
+            if (DetailedLog() && told++ < 80) Log("bahamut: move %d over after %d ms, fist %.2f to %.2f m above his feet, %d hit",
+                                                  a.move, (int)(now - a.since), a.low, a.high, a.hits);
+        }
+        a = Attack();
+        a.move = move;
+        a.since = now;
+        a.low = 1000;
+        a.high = -1000;
     }
     if (move == -1) return;
-    const float up = At<float>(player, P_FIST + 4) - At<float>(player, P_PLACE + 4);
-    if (up < low) low = up;
-    if (up > high) high = up;
-    if (At<int>(player, P_HITS) > hits) hits = At<int>(player, P_HITS);
+    const float up = At<float>(player, P_FIST + 4) - At<float>(player, O_PLACE + 4);
+    if (up < a.low) a.low = up;
+    if (up > a.high) a.high = up;
+    const int after = (int)(now - a.since);
+    if (move == Move(STOMP)) { // he jumps
+        if (a.landed || a.high < 8 || up > 3.5f) return;
+        a.landed = true;
+        if (DetailedLog()) Log("bahamut: landed after %d ms, the game's own shockwave: %s", after, At<unsigned char>(g_base, WAVE_RVA) ? "yes" : "not now");
+        Reach(player, false, stomp);
+    } else if (move == Move(FLAME)) {
+        if (after < 350) return;
+        if (!a.flames) { a.flames = true; StartFlames(player); }
+        Reach(player, true, [](float ahead, float aside, float, float) { return ahead > 0 && ahead < 14 && aside < 1.5f + ahead * 0.3f; });
+    } else if (move == Move(DASH)) {
+        Reach(player, false, [](float, float, float distance, float more) { return distance < 2.5f + more; });
+    } else if (after >= 250) {
+        Reach(player, false, [](float ahead, float aside, float, float more) { return ahead > -0.5f && ahead < 5 + more && aside < 2.5f + more; });
+    }
 }
 
 static bool IsAvatar(unsigned char* player)
@@ -263,8 +438,8 @@ static void Turn(unsigned char* player)
     g_turned = GetTickCount64();
     if (At<void*>(player, P_DEFINITION) != g_definition) { TurnBack(player, "the game did not do all of it"); return; }
     Log("bahamut: on, stance %d", At<int>(player, P_STANCE));
-    TellMoves();
-    if (g_attack) SetMoves(g_attack);
+    g_attack = Attack();
+    LoadSounds();
 }
 
 void AvatarOffNow(const char* why)
@@ -293,6 +468,7 @@ void UpdateAvatar(bool coop)
 {
     unsigned char* player = GetCurrentPlayer();
     if (!g_base || !player) return;
+    g_lastTick = GetTickCount64();
     ReleaseOld(false);
     if (g_on && At<void*>(player, P_DEFINITION) != g_definition) { // a load, or a mission gave him his own body
         GiveClothesBack();
@@ -312,7 +488,7 @@ void UpdateAvatar(bool coop)
         if (!MissionLoaded()) { TurnBack(player, "his animations are gone"); return; }
         KeepStance(player);
         TellAnimations(player);
-        TellHits(player);
+        UpdateAttack(player);
         return;
     }
     if (coop) { Stop("not in co-op"); return; }

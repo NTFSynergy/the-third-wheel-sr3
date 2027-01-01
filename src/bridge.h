@@ -42,7 +42,6 @@ enum class Command {
     CountAsNaked,   // i = Naked
     Body,           // i = index for BodyName()
     Avatar,         // i = 0 or 1
-    AvatarAttack,   // i = number in AvatarAttackNames()
     AddCash,        // i = dollars
     StepTimeStage,  // i = 1 or -1
     GameCheatOn, GameCheatOff    // i = index in ReadGameCheats(), f = vehicle

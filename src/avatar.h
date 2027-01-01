@@ -11,10 +11,6 @@ bool AvatarOn();     // he is it right now
 
 // Tick thread.
 void WantAvatar(bool on);
-int  AvatarAttackCount();
-const char* const* AvatarAttackNames();
-int  AvatarAttack();         // any thread: what the normal attack does
-void ChooseAvatarAttack(int attack);
 void StartAvatar(unsigned char* exeBase);
 void UpdateAvatar(bool coop);         // every tick, before UpdateSuits()
 void AvatarOffNow(const char* why);   // before the game unloads the model
