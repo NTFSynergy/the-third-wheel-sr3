@@ -87,8 +87,9 @@ const Part PARTS[] = {
       BIT(CHEMICALS) | BIT(ZOMBIES), { 0, BIT(CHEMICALS) | BIT(ZOMBIES) }, ISLAND_ROADS },
     { { "Magarac statue", ENDS, STATUE, CountOf(STATUE) }, BIT(RUBBLE), { 0, BIT(RUBBLE) } },
     { { "Saints HQ", "Only inside, after a mission that wrecks it", HQ, CountOf(HQ) }, BIT(HQ_DAMAGED), { 0, BIT(HQ_DAMAGED) } },
+// The game adds the outside of level 3 to that of level 1 and leaves both in.
 #define CRIB(name, object, zone) { { name, "How it looks. What you have bought there stays", LEVELS, CountOf(LEVELS) }, \
-      BIT(zone) | BIT(zone + 1) | BIT(zone + 2), { BIT(zone), BIT(zone + 2) }, 0, object, zone }
+      BIT(zone) | BIT(zone + 1) | BIT(zone + 2), { BIT(zone), BIT(zone) | BIT(zone + 2) }, 0, object, zone }
     CRIB("Safeword", "Crib_BDSM", SAFEWORD),
     CRIB("Three Count Casino", "Crib_3Count", CASINO),
     CRIB("Burns Hill Reactors", "Crib_Nuke", REACTORS),

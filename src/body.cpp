@@ -19,6 +19,11 @@
 void Log(const char* fmt, ...); // main.cpp
 
 static const unsigned BASE = 0x00400000;
+// A cutscene needs the memory: cdecl(why), unloads every person and vehicle at once. The flag
+// is set until they are allowed again; with a count of 0 nothing happens.
+static const unsigned UNLOAD_RVA = 0x00BBB090 - BASE;
+static const unsigned UNLOADED_RVA = 0x05D29CA9 - BASE, UNLOAD_COUNT_RVA = 0x05D29CA0 - BASE;
+static const unsigned MAIN_THREAD_RVA = 0x04732114 - BASE; // the only one that may do it
 static const unsigned NEW_PLAYER_RVA = 0x009DDB90 - BASE; // this = what he is made from, (person or null, local)
 static const unsigned CHANGE_RVA     = 0x009E2AD0 - BASE; // cdecl(player, hash of the person, hash of the animations, tell co-op)
 static const unsigned GIVE_BACK_RVA  = 0x009E2E00 - BASE; // cdecl(player, 1)
@@ -688,6 +693,25 @@ static void* __fastcall NewPlayerDetour(void* self, void* unused, void* person, 
     return g_original(self, unused, person, local);
 }
 
+typedef void (__cdecl *ModelsFn)(const char* why);
+static void GiveBack(unsigned char* player);
+static ModelsFn g_originalUnload = nullptr;
+static bool Unloaded() { return At<unsigned char>(g_base, UNLOADED_RVA) != 0; }
+
+static void __cdecl UnloadDetour(const char* why)
+{
+    // The model of somebody else would go too, and the next picture of him would crash.
+    unsigned char* player = GetCurrentPlayer();
+    const bool will = !Unloaded() && At<int>(g_base, UNLOAD_COUNT_RVA) > 0 && GetCurrentThreadId() == At<DWORD>(g_base, MAIN_THREAD_RVA);
+    if (will && g_current && player && At<void*>(player, P_OWN_BODY) && !g_newPlayer) {
+        Log("body: the game unloads all people (%s)", why ? why : "?");
+        const int again = g_chosen;
+        GiveBack(player);
+        g_afterShop = again;
+    }
+    g_originalUnload(why);
+}
+
 void StartBody(unsigned char* exeBase)
 {
     g_base = exeBase;
@@ -716,6 +740,11 @@ void StartBody(unsigned char* exeBase)
         s = MH_CreateHook(target, (void*)&SoundDetour, (void**)&g_originalSound);
         if (s == MH_OK) s = MH_EnableHook(target);
         Log("steps hook: %s", MH_StatusToString(s));
+    }
+    if (s == MH_OK) {
+        s = MH_CreateHook(exeBase + UNLOAD_RVA, (void*)&UnloadDetour, (void**)&g_originalUnload);
+        if (s == MH_OK) s = MH_EnableHook(exeBase + UNLOAD_RVA);
+        Log("unload hook: %s", MH_StatusToString(s));
     }
     target = exeBase + DELETE_RVA; // only for the log
     if (DetailedLog() && MH_CreateHook(target, (void*)&DeleteDetour, (void**)&g_originalDelete) == MH_OK) MH_EnableHook(target);
@@ -798,24 +827,24 @@ static bool InShop()
     for (unsigned shop : SHOPS_RVA) now = now << 8 | At<unsigned char>(g_base, shop);
     if (now != last && DetailedLog()) Log("body: shop screens %06X", now);
     last = now;
-    return (now & 0x010101) != 0;
+    return (now & 0x010101) != 0 || Unloaded();
 }
 
 // The shops show him with his clothes and light him, which only works with his own body. He
-// gets it back while one is open.
+// gets it back while one is open, and while the game has unloaded all people for a cutscene.
 static void UpdateShop(unsigned char* player)
 {
     static ULONGLONG left = 0; // when the last one was open
     if (InShop()) {
         left = GetTickCount64();
         if (Call<char>(IN_VEHICLE_RVA, (void*)player)) return;
-        if (g_chosen && g_chosen != g_current) { g_afterShop = g_chosen.load(); Stop("waits until the shop is closed"); }
+        if (g_chosen && g_chosen != g_current) { g_afterShop = g_chosen.load(); Stop("waits until the shop is closed or the scene is over"); }
         if (!g_current) return;
         if (!g_afterShop && g_chosen) g_afterShop = g_current.load();
-        Log("body: a shop is open");
+        Log("body: a shop is open or a scene begins");
         GiveBack(player);
     } else if (g_afterShop && GetTickCount64() - left > 1500) {
-        Log("body: the shop is closed");
+        Log("body: the shop is closed or the scene is over");
         ChooseBody(g_afterShop);
     }
 }
