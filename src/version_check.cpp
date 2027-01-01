@@ -181,6 +181,11 @@ static const Probe PROBES[] = {
     { 0x009E3272, CALL, 0x00BBA400, BODY }, // request a model
     { 0x009E324E, CALL, 0x00BBA530, BODY }, // release it
     { 0x005198DA, CALL, 0x009B85A0, BODY }, // is he in a vehicle
+    { 0x008581F4, CALL, 0x00DB7770, BODY }, // find an archive
+    { 0x009DBCA7, CALL, 0x00DB40E0, BODY }, // one more user of it
+    { 0x008C0890, CALL, 0x00DB3D10, BODY }, // and one less
+    { 0x008C076B, CALL, 0x00DB3DA0, BODY }, // its state
+    { 0x009BE76D, CALL, 0x004AAFB0, BODY }, // an animation by number
     { 0x009F9CBE, CALL, 0x00BBB090, BODY }, // unload all people and vehicles
     { 0x00A3FAF6, CALL, 0x005E4B20, BODY }, // turn into the giant of Matt's fight and back
     { 0x005E4B91, CALL, 0x00BE2D00, BODY }, // find a person by name

@@ -110,7 +110,6 @@ int      g_now[PART_COUNT] = {};        // what is done
 unsigned g_story[PART_COUNT] = {};      // what was in before the first change
 unsigned g_hashes[ZONES] = {};
 bool     g_ours = false;                // we are the one calling
-unsigned g_borrowed = 0;                // a zone of a mission, in only because we asked for it
 std::vector<unsigned> g_known;          // for the log
 bool     g_afterLoad = true;
 
@@ -195,10 +194,6 @@ void LogCribs() // once after a load, for the detailed log
 void StorySwaps(const unsigned* zone, bool in)
 {
     if (g_ours || !zone) return;
-    if (g_borrowed && g_borrowed == *zone) {
-        g_borrowed = 0;
-        Log("city: the game swaps the borrowed zone %s, it is the game's now", in ? "in" : "out");
-    }
     for (int i = 0; i < ZONES; ++i) {
         if (!g_hashes[i] || g_hashes[i] != *zone) continue;
         for (int p = 0; p < PART_COUNT; ++p) {
@@ -216,22 +211,19 @@ unsigned __cdecl OutDetour(unsigned* zone) { StorySwaps(zone, false); return g_o
 // The save keeps the list. It gets the one of the story, so that a choice ends with a load.
 int __cdecl CopyDetour(unsigned* to, int most)
 {
-    if ((unsigned)((unsigned char*)_ReturnAddress() - g_base) != SAVE_RVA) {
-        const int copied = g_originalCopy(to, most);
-        return g_borrowed ? (int)(std::remove(to, to + copied, g_borrowed) - to) : copied;
-    }
+    if ((unsigned)((unsigned char*)_ReturnAddress() - g_base) != SAVE_RVA) return g_originalCopy(to, most);
     std::vector<unsigned> zones;
     unsigned ours = 0, story = 0;
     for (int p = 0; p < PART_COUNT; ++p) if (g_now[p]) { ours |= PARTS[p].all; story |= g_story[p]; }
     for (unsigned hash : SwappedIn()) {
-        bool keep = !g_borrowed || hash != g_borrowed;
+        bool keep = true;
         for (int i = 0; i < ZONES; ++i) if (g_hashes[i] == hash && (ours & BIT(i))) keep = false;
         if (keep) zones.push_back(hash);
     }
     for (int i = 0; i < ZONES; ++i) if (story & BIT(i)) zones.push_back(g_hashes[i]);
     int count = 0;
     for (unsigned hash : zones) if (count < most && std::find(to, to + count, hash) == to + count) to[count++] = hash;
-    if (ours || g_borrowed) Log("city: the save gets the story's %d zones, now there are %d", count, (int)SwappedIn().size());
+    if (ours) Log("city: the save gets the story's %d zones, now there are %d", count, (int)SwappedIn().size());
     return count;
 }
 
@@ -337,33 +329,7 @@ void StartCity(unsigned char* exeBase)
 void CityAfterLoad()
 {
     for (int p = 0; p < PART_COUNT; ++p) { g_wanted[p] = 0; g_now[p] = 0; g_story[p] = 0; g_yours[p] = false; }
-    g_borrowed = 0;
     g_afterLoad = true;
-}
-
-bool BorrowZone(const char* name)
-{
-    if (!g_base || !g_originalIn || !Works(Feature::City)) return false;
-    unsigned hash = 0;
-    ((unsigned* (__thiscall*)(unsigned*, const char*, int, int))(g_base + HASH_RVA))(&hash, name, 0, -1);
-    const std::vector<unsigned> now = SwappedIn();
-    if (std::find(now.begin(), now.end(), hash) != now.end()) return true; // ours already, or its mission is running
-    g_ours = true;
-    const bool done = (g_originalIn(&hash) & 0xFF) != 0;
-    g_ours = false;
-    if (done) g_borrowed = hash;
-    Log("city: %s (%08X) borrowed%s", name, hash, done ? "" : ", the game refused");
-    return done;
-}
-
-void ReturnZone()
-{
-    if (!g_borrowed) return;
-    g_ours = true;
-    const bool done = (g_originalOut(&g_borrowed) & 0xFF) != 0;
-    g_ours = false;
-    Log("city: %08X given back%s", g_borrowed, done ? "" : ", the game refused");
-    if (done) g_borrowed = 0; // else it stays out of the save
 }
 
 void UpdateCity(bool coop)

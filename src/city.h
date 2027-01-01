@@ -14,7 +14,4 @@ void RequestCityPart(int part, int choice); // any thread
 
 void StartCity(unsigned char* exeBase); // after MH_Initialize()
 void CityAfterLoad();                   // the game starts a load, tick thread
-// A zone of a mission, for the files that come with it. Never goes into the save.
-bool BorrowZone(const char* name);      // tick thread: false if the game refuses
-void ReturnZone();                      // tick thread: out again, unless the game has taken it over
 void UpdateCity(bool coop);             // tick thread, every tick
