@@ -175,11 +175,11 @@ static void TakeOffExtras(unsigned char* player)
 // Bones with which he holds things. With those of another body the left hand drifts off.
 static void SetGrips(unsigned char* player, const unsigned char* definition)
 {
-    const auto small = [&](unsigned at) { return (short)*(const signed char*)(definition + at); };
-    const auto wide = [&](unsigned at) { return *(const short*)(definition + at); };
+    const auto byteAt = [&](unsigned at) { return (short)*(const signed char*)(definition + at); };
+    const auto shortAt = [&](unsigned at) { return *(const short*)(definition + at); };
     const short bones[4][3] = {
-        { small(0xA9), small(0xAA), wide(0xB4) }, { small(0xAB), small(0xAC), wide(0xB6) },
-        { small(0xA1), small(0xA2), small(0xA5) }, { small(0xA3), small(0xA4), small(0xA7) },
+        { byteAt(0xA9), byteAt(0xAA), shortAt(0xB4) }, { byteAt(0xAB), byteAt(0xAC), shortAt(0xB6) },
+        { byteAt(0xA1), byteAt(0xA2), byteAt(0xA5) }, { byteAt(0xA3), byteAt(0xA4), byteAt(0xA7) },
     };
     std::string now, before;
     for (int i = 0; i < 4; ++i) {
