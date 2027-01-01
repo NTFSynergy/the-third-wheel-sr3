@@ -6,6 +6,7 @@
 #include "homies.h"
 #include "protect.h"
 #include "vehicles.h"
+#include "settings.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -125,7 +126,7 @@ static void Load()
         one.label = shown ? PlainText(shown) : std::string();
         if (one.label.empty() || one.label[0] == '!') one.label = one.name;
         one.usable = owned && members > 0 && Complete(At<unsigned char*>(h, H_PEOPLE));
-        Log("homie %d %s \"%s\": %d people, state %d, flags %02X %02X%s%s", i, one.name.c_str(), one.label.c_str(),
+        if (DetailedLog()) Log("homie %d %s \"%s\": %d people, state %d, flags %02X %02X%s%s", i, one.name.c_str(), one.label.c_str(),
             members, At<int>(h, H_STATE), h[H_FLAGS], h[H_FLAGS + 1],
             Call<char>(CAN_CALL_RVA, (void*)h) ? "" : ", not by phone now", one.usable ? "" : ", left out");
         homies.push_back(one);
@@ -140,7 +141,7 @@ static void Load()
         incomplete += !good;
         names.push_back(good ? std::string(name, strnlen(name, 64)) : std::string());
         line += " " + (good ? names.back() : std::to_string(i) + "?");
-        if (line.size() > 150 || i == people - 1) { Log("people:%s", line.c_str()); line.clear(); }
+        if (line.size() > 150 || i == people - 1) { if (DetailedLog()) Log("people:%s", line.c_str()); line.clear(); }
     }
     Log("homies: %d, people: %d, %d of them not complete", (int)homies.size(), people, incomplete);
     g_locked.assign(homies.size(), false);

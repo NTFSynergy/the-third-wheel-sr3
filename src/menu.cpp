@@ -314,6 +314,7 @@ static Settings Current()
     s.damageTaken = M.taken * 0.5f;
     s.damageDealt = M.dealt * 0.5f;
     s.cheats = ReadWantedCheats();
+    s.detailedLog = DetailedLog();
     return s;
 }
 
@@ -538,7 +539,7 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
         for (int i = 0; i < BodyCount(); ++i) names.push_back(BodyName(i));
         const bool waits = ChosenBody() != CurrentBody();
         if (Choice("Play as", body, names.data(), (int)names.size(),
-                   waits ? "Changing, get out of the vehicle if you are in one" : "Experimental, may crash: use a separate save. Without your clothes, off after a load")) {
+                   waits ? "Changing, get out of the vehicle if you are in one" : "Experimental, may crash: use a separate save. Off after a load")) {
             chosen = ImGui::GetTime();
             PostCommand(Command::Body, body);
         }

@@ -4,6 +4,7 @@
 #include "cheats.h"
 #include "version_check.h"
 #include "weapons.h"
+#include "settings.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -99,7 +100,7 @@ static bool __cdecl BeforeShot(void* human)
     g_shot.delayBurst  = At<int>(type, T_DELAY_BURST);
     g_shot.heatPerShot = At<float>(type, T_HEAT_PER_SHOT);
     static void* logged = nullptr;
-    if (logged != type)
+    if (logged != type && DetailedLog())
         Log("weapon type %p: %d ms between shots, alternate %d, bursts %d, heat per shot %.3f",
             type, g_shot.delay, g_shot.delayAlt, g_shot.delayBurst, g_shot.heatPerShot);
     logged = type;

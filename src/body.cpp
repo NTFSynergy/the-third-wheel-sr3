@@ -10,6 +10,7 @@
 #include "cheats.h"
 #include "homies.h"
 #include "protect.h"
+#include "settings.h"
 #include "suits.h"
 #include "version_check.h"
 
@@ -45,6 +46,11 @@ static const unsigned END_SET_RVA    = 0x0047D030 - BASE; // this = properties
 static const unsigned HOLD_RVA       = 0x009207C0 - BASE; // this = who wears it, (object, bone, -1, 0, 1)
 static const unsigned DELETE_RVA     = 0x00852DF0 - BASE; // cdecl(object, 0, 0)
 static const unsigned OBJECTS_RVA    = 0x05849CD0 - BASE;
+static const unsigned DRAW_CLOTHES_RVA = 0x009ED110 - BASE; // cdecl(human, position, orientation, customization, visible)
+static const unsigned MOVE_CLOTHES_RVA = 0x009EE610 - BASE; // cdecl(human, slot or -1)
+static const unsigned RIGS_RVA = 0x066E9F04 - BASE, RIG_COUNT_RVA = 0x066E9EFA - BASE, RIG_SIZE = 0x3A0, RIG_BONES = 0x14, RIG_FOLLOWS = 0x30;
+static const unsigned P_CUSTOMIZATION = 0x2088, C_LOADED = 0x08, C_NEXT = 0x10, L_RIG = 0x64; // pieces of clothing, in a ring
+static const unsigned P_AIM = 0xED0, P_STANCE = 0x1CC4;
 static const unsigned P_FLAGS = 0x1D97, P_OWN_BODY = 0x1DA8; // own body: only while he has another one
 static const unsigned char F_CHANGED = 0x40;
 static const unsigned D_NAME = 0x08, D_HEADS = 0x60, D_HEAD_LIST = 0x64; // definition
@@ -95,6 +101,7 @@ template <class R, class... A> static R Call(unsigned rva, A... args)
 
 typedef void* (__fastcall* NewPlayerFn)(void* self, void* unused, void* person, int local);
 static NewPlayerFn g_original = nullptr;
+static int g_aimLines = 0;
 static std::atomic<int>  g_chosen(0), g_current(0);
 static std::atomic<bool> g_newPlayer(false);
 
@@ -192,7 +199,7 @@ static void SetGrips(unsigned char* player, const unsigned char* definition)
         }
         At<float>(grip, G_SHARE) = 0.0f;
     }
-    Log("body: bones for holding%s, before%s", now.c_str(), before.c_str());
+    if (DetailedLog()) Log("body: bones for holding%s, before%s", now.c_str(), before.c_str());
 }
 
 static void Wear(unsigned char* player, const Extra& extra)
@@ -293,8 +300,8 @@ static void PutOnHead(unsigned char* player, unsigned char* definition)
         At<void*>(player, P_CLOTH) = nullptr;
         memcpy(g_ownExtras, player + P_PARTS, EXTRAS_SIZE);
         memset(player + P_PARTS, 0, EXTRAS_SIZE);
-        Log("body: own swinging parts %p, %d extras", g_ownCloth, At<int>(g_ownExtras, P_EXTRAS - P_PARTS));
-        Log("body: own head %d, rig %X, picture %d, %d in the list, drawn %p", (int)g_ownHead.number, g_ownHead.rig,
+        if (DetailedLog()) Log("body: own swinging parts %p, %d extras", g_ownCloth, At<int>(g_ownExtras, P_EXTRAS - P_PARTS));
+        if (DetailedLog()) Log("body: own head %d, rig %X, picture %d, %d in the list, drawn %p", (int)g_ownHead.number, g_ownHead.rig,
             (int)g_ownHead.picture, At<int>(g_ownDefinition, D_HEADS), g_ownHead.drawn);
     }
     TakeOffHead(player);
@@ -363,6 +370,37 @@ static void SetUpLimbs(unsigned char* player)
     Log("body: limbs set up, kind %X %X, missing:%s", kind, more, missing.empty() ? " none" : missing.c_str());
 }
 
+// Bones of a rig in the order of their numbers, for the log.
+static std::vector<std::string> BonesOf(void* body)
+{
+    std::vector<std::string> names;
+    const unsigned rig = body ? At<unsigned>(body, B_RIG) : NONE;
+    if (rig >= At<unsigned short>(g_base, RIG_COUNT_RVA)) return names;
+    void* bones = At<void*>(At<char*>(g_base, RIGS_RVA) + rig * RIG_SIZE, RIG_BONES);
+    const int count = bones ? At<int>(bones, 0x24) : 0;
+    for (int i = 0; i < count && i < 300; ++i) {
+        const char* name = At<const char*>(At<char*>(bones, 0x40) + i * 0x28, 0);
+        names.push_back(name ? name : "?");
+    }
+    return names;
+}
+
+static void CompareBones(unsigned char* player)
+{
+    const std::vector<std::string> own = BonesOf(At<void*>(player, P_OWN_BODY)), now = BonesOf(At<void*>(player, P_BODY));
+    std::string text;
+    int lines = 0;
+    const size_t most = own.size() > now.size() ? own.size() : now.size();
+    for (size_t i = 0; i < most && lines < 12; ++i) {
+        const std::string a = i < own.size() ? own[i] : "-", b = i < now.size() ? now[i] : "-";
+        if (_stricmp(a.c_str(), b.c_str()) == 0) continue;
+        text += " " + std::to_string(i) + ":" + a + "/" + b;
+        if (text.size() > 150) { Log("body: other bones (own/now)%s", text.c_str()); text.clear(); ++lines; }
+    }
+    if (!text.empty()) Log("body: other bones (own/now)%s", text.c_str());
+    Log("body: %d own bones, %d now", (int)own.size(), (int)now.size());
+}
+
 // Starts aiming afresh. Without it nothing can be fired after aiming once.
 static void FindAimBones(unsigned char* player)
 {
@@ -373,11 +411,24 @@ static void FindAimBones(unsigned char* player)
     };
     const std::string before = text();
     Call<void>(AIM_SETUP_RVA, (void*)player, 1);
-    Log("body: bones for aiming%s, before%s", text().c_str(), before.c_str());
+    if (DetailedLog()) Log("body: bones for aiming%s, before%s", text().c_str(), before.c_str());
 }
 
-// People and cars around the player vanish when he gets his own body back. Who deletes them?
-// For the log: what goes within a few seconds after a change, and the calls that led there.
+// What happens to aiming, for the log.
+static void WatchAim(unsigned char* player)
+{
+    static unsigned last[2];
+    const unsigned now[2] = { At<unsigned>(player, P_AIM), At<unsigned>(player, P_STANCE) };
+    if (!g_current || g_aimLines <= 0 || (now[0] == last[0] && now[1] == last[1])) return;
+    last[0] = now[0];
+    last[1] = now[1];
+    --g_aimLines;
+    Log("body: aiming %X, stance %X", now[0], now[1]);
+}
+
+// For the detailed log: which people and vehicles go within a few seconds after a change, and
+// the calls that led there. Found out this way that taking clothes off and on again made the
+// game unload the whole street, to have memory for painting the player's skin and clothes.
 typedef void (__cdecl* DeleteFn)(void* object, char, unsigned);
 static DeleteFn g_originalDelete = nullptr;
 static std::atomic<ULONGLONG> g_watchUntil(0);
@@ -420,6 +471,7 @@ static void __cdecl DeleteDetour(void* object, char a, unsigned b)
 
 void WatchDeleted(const char* why)
 {
+    if (!DetailedLog()) return;
     g_gone = 0;
     Log("gone: watching for 5 s, %s", why);
     g_watchUntil = GetTickCount64() + 5000;
@@ -432,9 +484,52 @@ static void ReportDeleted()
     Log("gone: %d people and vehicles in 5 s", g_gone.exchange(0));
 }
 
+// ---- His own clothes ----
+
+// They stay on, the game only does not draw and move them. It does the same itself while
+// they load.
+typedef void (__cdecl* DrawClothesFn)(void* human, void* position, void* orientation, void* customization, int visible);
+typedef void (__cdecl* MoveClothesFn)(void* human, int slot);
+static DrawClothesFn g_originalDraw = nullptr;
+static MoveClothesFn g_originalMove = nullptr;
+
+static bool Hidden(void* human) { return g_current && human == GetCurrentPlayer(); }
+
+static void __cdecl DrawClothesDetour(void* human, void* position, void* orientation, void* customization, int visible)
+{
+    g_originalDraw(human, position, orientation, customization, Hidden(human) ? 0 : visible);
+}
+
+static void __cdecl MoveClothesDetour(void* human, int slot)
+{
+    if (!Hidden(human)) g_originalMove(human, slot);
+}
+
+// What he puts on while he has another body, in a shop for example, hangs on that body's
+// bones. Before they go: to his own ones.
+static void ClothesToOwnBones(unsigned char* player)
+{
+    void* own = At<void*>(player, P_OWN_BODY);
+    void* now = At<void*>(player, P_BODY);
+    void** ring = At<void**>(player, P_CUSTOMIZATION);
+    if (!own || !now || !ring || !*ring) return;
+    const unsigned count = At<unsigned short>(g_base, RIG_COUNT_RVA);
+    int moved = 0, steps = 0;
+    void* piece = *ring;
+    do {
+        void* loaded = At<void*>(piece, C_LOADED);
+        const unsigned rig = loaded ? At<unsigned>(loaded, L_RIG) : NONE;
+        if (rig < count && At<unsigned>(At<char*>(g_base, RIGS_RVA) + rig * RIG_SIZE, RIG_FOLLOWS) == At<unsigned>(now, B_RIG)) {
+            Call<void>(ATTACH_RIG_RVA, rig, At<unsigned>(own, B_RIG));
+            ++moved;
+        }
+        piece = At<void*>(piece, C_NEXT);
+    } while (piece && piece != *ring && ++steps < 100);
+    if (moved) Log("body: %d pieces of clothing moved to the own bones", moved);
+}
+
 static void* __fastcall NewPlayerDetour(void* self, void* unused, void* person, int local)
 {
-    SuitsNewPlayer();
     g_newPlayer = true;
     return g_original(self, unused, person, local);
 }
@@ -447,8 +542,17 @@ void StartBody(unsigned char* exeBase)
     MH_STATUS s = MH_CreateHook(target, (void*)&NewPlayerDetour, (void**)&g_original);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("new player hook: %s", MH_StatusToString(s));
+    if (s == MH_OK) {
+        void* draw = exeBase + DRAW_CLOTHES_RVA;
+        void* move = exeBase + MOVE_CLOTHES_RVA;
+        s = MH_CreateHook(draw, (void*)&DrawClothesDetour, (void**)&g_originalDraw);
+        if (s == MH_OK) s = MH_CreateHook(move, (void*)&MoveClothesDetour, (void**)&g_originalMove);
+        if (s == MH_OK) s = MH_EnableHook(draw);
+        if (s == MH_OK) s = MH_EnableHook(move);
+        Log("hide clothes hooks: %s", MH_StatusToString(s));
+    }
     target = exeBase + DELETE_RVA; // only for the log
-    if (MH_CreateHook(target, (void*)&DeleteDetour, (void**)&g_originalDelete) == MH_OK) MH_EnableHook(target);
+    if (DetailedLog() && MH_CreateHook(target, (void*)&DeleteDetour, (void**)&g_originalDelete) == MH_OK) MH_EnableHook(target);
     if (s != MH_OK) TurnOff(Feature::Body, "A hook failed");
 }
 
@@ -466,13 +570,14 @@ static void Stop(const char* why)
     Release(g_next);
     g_nextBody = 0;
     g_chosen = g_current.load();
-    if (!g_current) { ReleaseLater(g_request); Dress(); }
+    if (!g_current) ReleaseLater(g_request);
 }
 
 static void GiveBack(unsigned char* player)
 {
     Log("body: giving the own one back"); // first, in case it crashes
     WatchDeleted("the own body");
+    ClothesToOwnBones(player);
     OwnParts(player);
     Log("body: head off");
     Call<void>(GIVE_BACK_RVA, (void*)player, 1);
@@ -489,6 +594,7 @@ static void Change(unsigned char* player, void* definition)
     ((unsigned* (__thiscall*)(unsigned*, const char*, int, int))(g_base + HASH_RVA))(&hash, name, 0, -1);
     Log("body: %s, mesh \"%s\", %d heads, changing", name, At<const char*>(definition, D_NAME), At<int>(definition, D_HEADS));
     WatchDeleted("another body");
+    if (g_current) ClothesToOwnBones(player);
     if (g_ownDefinition) TakeOffAll(player); // of the person before; the change frees that body
     if (!(Call<unsigned>(CHANGE_RVA, (void*)player, hash, At<unsigned>(g_base, NO_HASH_RVA), 0) & 0xFF)) {
         Log("body: the game did not change it");
@@ -500,6 +606,8 @@ static void Change(unsigned char* player, void* definition)
     SetGrips(player, (unsigned char*)definition);
     PutOnExtras(player, (unsigned char*)definition);
     SetUpLimbs(player);
+    if (DetailedLog()) CompareBones(player);
+    g_aimLines = DetailedLog() ? 40 : 0;
     FindAimBones(player);
     ReleaseLater(g_request); // of the body before, now gone
     g_request = g_next;
@@ -530,6 +638,7 @@ void UpdateBody(bool coop)
         Stop("the game gave the own one back");
         return;
     }
+    WatchAim(player);
     if (coop) g_chosen = 0;
     const int chosen = g_chosen;
     if (chosen == g_current) {
@@ -549,11 +658,10 @@ void UpdateBody(bool coop)
         g_nextBody = chosen;
         Log("body: loading %s", BODIES[chosen].name);
         Call<void>(REQUEST_RVA, &g_next, "player1", definition, 5); // as the game's own command "character"
-        if (!g_current) Undress(); // his clothes are separate and would stay on top of the other body
         return;
     }
     if (g_next == NONE) { Stop("the game did not take the request"); return; }
     const bool loaded = (Call<unsigned>(IS_LOADED_RVA, definition) & 0xFF) != 0;
-    if (loaded && (g_current || IsBare())) { Change(player, definition); return; }
-    if (waited > 20000) Stop(loaded ? "his clothes do not come off" : "the model does not load");
+    if (loaded && (!ClothesLoading(player) || waited > 10000)) { Change(player, definition); return; }
+    if (waited > 20000) Stop("the model does not load");
 }

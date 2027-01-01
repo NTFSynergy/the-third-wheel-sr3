@@ -161,6 +161,8 @@ static const Probe PROBES[] = {
     { 0x00950B35, CALL, 0x0047DA60, BODY }, // make it
     { 0x00950B6B, CALL, 0x009207C0, BODY }, // he wears it
     { 0x00950B7F, CALL, 0x0047D030, BODY },
+    { 0x009DE5C7, CALL, 0x009ED110, BODY }, // draw the clothes
+    { 0x0099F156, CALL, 0x009EE610, BODY }, // move them
     { 0x009E3272, CALL, 0x00BBA400, BODY }, // request a model
     { 0x009E324E, CALL, 0x00BBA530, BODY }, // release it
     { 0x005198DA, CALL, 0x009B85A0, BODY }, // is he in a vehicle

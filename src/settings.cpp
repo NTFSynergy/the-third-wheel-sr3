@@ -43,6 +43,8 @@ std::string FormatSettings(const Settings& s)
     out += line;
     snprintf(line, sizeof(line), "respect_gain=%.2f\r\n", s.respectGain);
     out += line;
+    out += "; For bug reports: 1 writes much more to TheThirdWheel.log, from the next start of the game on.\r\n";
+    out += s.detailedLog ? "detailed_log=1\r\n" : "detailed_log=0\r\n";
     for (const std::string& name : s.cheats) out += "cheat=" + name + "\r\n";
     if (!s.places.empty()) out += "; Places to teleport to. You can change the names here while the game is off.\r\n";
     for (const Settings::Place& p : s.places) {
@@ -86,6 +88,7 @@ Settings ParseSettings(const std::string& text)
         const std::string key = line.substr(0, equals), value = line.substr(equals + 1);
         for (const Switch& w : SWITCHES)
             if (key == w.key) s.*w.value = value == "1";
+        if (key == "detailed_log") s.detailedLog = value == "1";
         if (key == "spawn_distance") s.distance = (int)Number(value.c_str(), 50.0f, 8.0f);
         if (key == "damage_taken") s.damageTaken = Number(value.c_str(), 5.0f, 1.0f);
         if (key == "damage_dealt") s.damageDealt = Number(value.c_str(), 10.0f, 1.0f);
@@ -114,19 +117,28 @@ static bool Path(char (&path)[MAX_PATH], const char* extension)
     return true;
 }
 
+static bool g_detailedLog = false;
+bool DetailedLog() { return g_detailedLog; }
+
+// The first time is before anything else starts, for the log.
 Settings LoadSettings()
 {
+    static bool first = true;
+    Settings s;
     char path[MAX_PATH];
     FILE* f = Path(path, ".ini") ? fopen(path, "rb") : NULL;
-    if (!f) {
-        Log("settings: no file yet");
-        return Settings();
+    if (f) {
+        std::string text(16384, '\0');
+        text.resize(fread(&text[0], 1, text.size(), f));
+        fclose(f);
+        s = ParseSettings(text);
     }
-    std::string text(16384, '\0');
-    text.resize(fread(&text[0], 1, text.size(), f));
-    fclose(f);
-    Log("settings: loaded");
-    return ParseSettings(text);
+    if (first) {
+        first = false;
+        g_detailedLog = s.detailedLog;
+        Log("settings: %s, detailed log %s", f ? "loaded" : "no file yet", s.detailedLog ? "on" : "off");
+    }
+    return s;
 }
 
 // Through a second file, so a crash cannot leave half a settings file.

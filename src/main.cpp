@@ -22,6 +22,7 @@
 #include "version_check.h"
 #include "weapons.h"
 #include "world.h"
+#include "settings.h"
 
 // Runs once per game tick. Addresses have the image base 0x00400000 in them.
 static const uintptr_t VA_TICK = 0x00608DC0;
@@ -95,6 +96,7 @@ static DWORD WINAPI Init(LPVOID)
 {
     g_base = (uintptr_t)GetModuleHandleA(NULL);
     Log("The Third Wheel " MOD_VERSION);
+    LoadSettings(); // how much to log
     if (!IsKnownGame((unsigned char*)g_base)) return 0;
 
     void* target = (void*)Rebase(VA_TICK);

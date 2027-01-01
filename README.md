@@ -88,6 +88,9 @@ Not remembered: ped war, evil cars, pratfalls, one-hit kills, vehicle smash, ped
 gravity, raining peds, player size, notoriety levels, time of day, frozen timers,
 super powered mode, engine power, top speed, fire rate, crowds, traffic, patrols, game speed.
 
+`detailed_log=1` in that file makes the mod write much more to `scripts\TheThirdWheel.log`, from the next
+start of the game on. Switch it on before you reproduce a bug for a report.
+
 ## Pictures
 
 The crest and the background pattern are not part of the mod. At start it reads them

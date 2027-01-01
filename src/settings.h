@@ -26,6 +26,7 @@ struct Settings {
     struct Place { std::string name; float x, y, z; };
     std::vector<Place> places;         // for teleporting
     std::vector<std::string> cheats;   // from the game's cheat table, by name
+    bool detailedLog = false;          // only in the file, not in the menu
 };
 
 std::string FormatSettings(const Settings& s);
@@ -33,3 +34,7 @@ Settings    ParseSettings(const std::string& text); // unknown lines are ignored
 
 Settings LoadSettings();               // defaults if there is no file
 void     SaveSettings(const Settings& s);
+
+// For finding out what goes wrong: whole lists, bones, who deletes what. As the file said
+// when the game started. Any thread.
+bool DetailedLog();

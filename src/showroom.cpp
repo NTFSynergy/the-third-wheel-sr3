@@ -5,6 +5,7 @@
 #include "cheats.h"
 #include "showroom.h"
 #include "vehicles.h"
+#include "settings.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -104,7 +105,7 @@ void UpdateShowroom(unsigned char* exeBase)
         const bool owned = Owned(exeBase, type);
         const int variants = Variants(type);
         const bool bad = LeftOut(name);
-        Log("vehicle %d %s \"%s\" has no cheat, %d variants%s", slot, name.c_str(), shown.c_str(), variants,
+        if (DetailedLog()) Log("vehicle %d %s \"%s\" has no cheat, %d variants%s", slot, name.c_str(), shown.c_str(), variants,
             !owned ? ", left out: DLC not installed" : variants < 1 || bad ? ", left out" : "");
         if (owned && variants > 0 && !bad && !name.empty()) list.push_back({ { name, shown.empty() ? name : shown }, slot });
     }
@@ -115,7 +116,7 @@ void UpdateShowroom(unsigned char* exeBase)
     for (const ListedVehicle& e : list) {
         const bool both = e.vehicle.label != e.vehicle.name && NeedsName(list, cheats, e.vehicle);
         labels.push_back(both ? e.vehicle.label + " (" + e.vehicle.name + ")" : e.vehicle.label);
-        if (both) Log("vehicle %s: shares its name with another", e.vehicle.name.c_str());
+        if (both && DetailedLog()) Log("vehicle %s: shares its name with another", e.vehicle.name.c_str());
     }
     for (size_t i = 0; i < list.size(); ++i) list[i].vehicle.label = labels[i];
     Log("showroom: %d of %d vehicles listed as having no cheat", (int)list.size(), used);

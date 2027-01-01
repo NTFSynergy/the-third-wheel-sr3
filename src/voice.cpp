@@ -9,6 +9,7 @@
 #include "cheats.h"
 #include "version_check.h"
 #include "voice.h"
+#include "settings.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -127,6 +128,7 @@ static unsigned __cdecl PlayLineDetour(void* emitter, unsigned voice, unsigned l
 
 static void LogLines(const char* who, unsigned voice)
 {
+    if (!DetailedLog()) return;
     if (!g_originalHas || !voice) return;
     std::string text;
     int count = 0;

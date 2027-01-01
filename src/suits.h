@@ -22,11 +22,8 @@ void CountAsNaked(Naked n);
 
 void StartSuits(unsigned char* exeBase);
 void SuitsAfterLoad(); // the game is loading, his clothes come from the save
-void SuitsNewPlayer(); // he is being made again
-void Undress();        // take everything off until Dress() or a load. The save still gets his clothes
-bool IsBare();         // that has happened
-void Dress();
 
 // Tick thread.
 void WearSuit(int index);
+bool ClothesLoading(unsigned char* player);
 void UpdateSuits(bool coop); // every tick
