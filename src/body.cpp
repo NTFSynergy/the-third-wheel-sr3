@@ -11,6 +11,7 @@
 #include "homies.h"
 #include "protect.h"
 #include "settings.h"
+#include "stall.h"
 #include "suits.h"
 #include "version_check.h"
 
@@ -48,6 +49,14 @@ static const unsigned DELETE_RVA     = 0x00852DF0 - BASE; // cdecl(object, 0, 0)
 static const unsigned OBJECTS_RVA    = 0x05849CD0 - BASE;
 static const unsigned DRAW_CLOTHES_RVA = 0x009ED110 - BASE; // cdecl(human, position, orientation, customization, visible)
 static const unsigned MOVE_CLOTHES_RVA = 0x009EE610 - BASE; // cdecl(human, slot or -1)
+static const unsigned SET_RVA = 0x0049D040 - BASE; // cdecl(name): a set of animations, null if there is none
+static const unsigned LEG_RVA = 0x00980B40 - BASE; // this = arm or leg, (human, out): does it follow something
+static const unsigned P_WOMAN = 0xA41;  // he himself
+static const unsigned P_HEELS = 0x1B4C; // he wears shoes with heels, then height and angle
+static const unsigned B_SKELETON = 0x10, S_SET = 0x30;
+// The three screens for changing him: surgeon and a new character, clothes, and one more the
+// game treats the same way. Bit 1: open, 2: closing, 4: ready.
+static const unsigned SHOPS_RVA[] = { 0x056D41FE - BASE, 0x056D431E - BASE, 0x056D5276 - BASE };
 static const unsigned RIGS_RVA = 0x066E9F04 - BASE, RIG_COUNT_RVA = 0x066E9EFA - BASE, RIG_SIZE = 0x3A0, RIG_BONES = 0x14, RIG_FOLLOWS = 0x30;
 static const unsigned P_CUSTOMIZATION = 0x2088, C_LOADED = 0x08, C_NEXT = 0x10, L_RIG = 0x64; // pieces of clothing, in a ring
 static const unsigned P_AIM = 0xED0, P_STANCE = 0x1CC4;
@@ -78,14 +87,14 @@ struct ExtraPlace { int c0; float chance; int count; Extra* list; };
 static_assert(sizeof(Extra) == 0x2C && sizeof(ExtraPlace) == 0x10, "as in the game");
 static const unsigned NONE = 0xFFFFFFFF;
 
-static const struct { const char* shown; const char* name; } BODIES[] = {
+static const struct { const char* shown; const char* name; bool woman; } BODIES[] = {
     { "Your own", nullptr },
-    { "Shaundi", "npc_Shaundi" }, { "Pierce", "npc_Pierce" }, { "Kinzie", "npc_Kinzie" }, { "Gat", "npc_Gat" },
-    { "Zimos", "npc_Zimos" }, { "Angel", "npc_Angel" }, { "Viola", "npc_Viola_saints" },
+    { "Shaundi", "npc_Shaundi", true }, { "Pierce", "npc_Pierce" }, { "Kinzie", "npc_Kinzie", true }, { "Gat", "npc_Gat" },
+    { "Zimos", "npc_Zimos" }, { "Angel", "npc_Angel" }, { "Viola", "npc_Viola_saints", true },
     { "Josh Birk", "npc_Josh" }, { "Killbane", "npc_Killbane" }, { "Matt Miller", "npc_Matt_Miller" },
-    { "Phillipe", "npc_Phillipe_Loren" }, { "Cyrus", "npc_Cyrus_Temple" }, { "Kia", "npc_Kia" },
-    { "Mayor Reynolds", "npc_Mayor_Reynolds" }, { "Jane", "npc_jane_valderrama" }, { "Professor Genki", "npc_ped_genki" },
-    { "CheapyD", "npc_CheapyD" }, { "Tammy", "npc_tami" }, { "Zombie Gat", "npc_Gat_zombie" },
+    { "Phillipe", "npc_Phillipe_Loren" }, { "Cyrus", "npc_Cyrus_Temple" }, { "Kia", "npc_Kia", true },
+    { "Mayor Reynolds", "npc_Mayor_Reynolds" }, { "Jane", "npc_jane_valderrama", true }, { "Professor Genki", "npc_ped_genki" },
+    { "CheapyD", "npc_CheapyD" }, { "Tammy", "npc_tami", true }, { "Zombie Gat", "npc_Gat_zombie" },
 };
 // Not in the list: Oleg, as a brute he has other animations and cannot shoot.
 static const int COUNT = sizeof(BODIES) / sizeof(BODIES[0]);
@@ -103,6 +112,7 @@ typedef void* (__fastcall* NewPlayerFn)(void* self, void* unused, void* person, 
 static NewPlayerFn g_original = nullptr;
 static int g_aimLines = 0;
 static std::atomic<int>  g_chosen(0), g_current(0);
+static std::atomic<int>  g_afterShop(0); // who he was before he went into a shop
 static std::atomic<bool> g_newPlayer(false);
 
 // The game keeps a model while somebody has a request for it.
@@ -113,7 +123,8 @@ static ULONGLONG g_since = 0;
 
 int BodyCount() { return COUNT; }
 const char* BodyName(int index) { return index >= 0 && index < COUNT ? BODIES[index].shown : ""; }
-int ChosenBody() { return g_chosen; }
+int ChosenBody() { return g_afterShop ? g_afterShop : g_chosen; }
+bool BodyWaitsForShop() { return g_afterShop != 0; }
 int CurrentBody() { return g_current; }
 
 static void Release(unsigned& request)
@@ -433,24 +444,7 @@ typedef void (__cdecl* DeleteFn)(void* object, char, unsigned);
 static DeleteFn g_originalDelete = nullptr;
 static std::atomic<ULONGLONG> g_watchUntil(0);
 static std::atomic<int> g_gone(0);
-static const unsigned TYPES_RVA = 0x061EE7E0 - BASE, CODE_END_RVA = 0x01000000 - BASE;
-
-static std::string CallsOnStack(void** stack)
-{
-    std::string text;
-    void** const end = (void**)((NT_TIB*)NtCurrentTeb())->StackBase;
-    int found = 0;
-    for (int i = 0; i < 400 && stack + i < end && found < 10; ++i) {
-        const unsigned char* to = (const unsigned char*)stack[i];
-        if (to < g_base + 0x1010 || to >= g_base + CODE_END_RVA) continue;
-        if (to[-5] != 0xE8 && !(to[-2] == 0xFF && (to[-1] & 0xF8) == 0xD0)) continue; // not behind a call
-        char one[12];
-        snprintf(one, sizeof(one), " %08X", (unsigned)(to - g_base) + BASE);
-        text += one;
-        ++found;
-    }
-    return text;
-}
+static const unsigned TYPES_RVA = 0x061EE7E0 - BASE;
 
 static void __cdecl DeleteDetour(void* object, char a, unsigned b)
 {
@@ -463,7 +457,7 @@ static void __cdecl DeleteDetour(void* object, char a, unsigned b)
             const float* from = player ? &At<float>(player, 0x40) : to;
             const float x = to[0] - from[0], z = to[2] - from[2];
             Log("gone: %s, %.0f m away, called from%s", human ? "person" : "vehicle", sqrtf(x * x + z * z),
-                CallsOnStack((void**)&object - 1).c_str());
+                CallsOnStack((void**)&object - 1, (void**)&object + 400).c_str());
         }
     }
     g_originalDelete(object, a, b);
@@ -503,6 +497,53 @@ static void __cdecl DrawClothesDetour(void* human, void* position, void* orienta
 static void __cdecl MoveClothesDetour(void* human, int slot)
 {
     if (!Hidden(human)) g_originalMove(human, slot);
+}
+
+// ---- Feet ----
+
+// Shoes with heels turn the feet, and the game goes by the shoes he has on. The feet of other
+// bodies already fit theirs.
+typedef bool (__fastcall* LegFn)(void* limb, void* unused, void* human, void* out);
+static LegFn g_originalLeg = nullptr;
+
+static bool __fastcall LegDetour(void* limb, void* unused, void* human, void* out)
+{
+    if (!Hidden(human)) return g_originalLeg(limb, unused, human, out);
+    unsigned char& heels = At<unsigned char>(human, P_HEELS);
+    const unsigned char before = heels;
+    heels = 0;
+    const bool result = g_originalLeg(limb, unused, human, out);
+    heels = before;
+    return result;
+}
+
+// ---- Animations ----
+
+// The game keeps the player's own set for another body. He has one for men and one for women,
+// each with everything a player can do.
+static void* g_set = nullptr; // the one we gave him
+
+static void GiveAnimations(unsigned char* player, bool woman)
+{
+    void* body = At<void*>(player, P_BODY);
+    void* skeleton = body ? At<void*>(body, B_SKELETON) : nullptr;
+    void* set = Call<void*>(SET_RVA, woman ? "PLYF" : "PLYM");
+    g_set = skeleton ? set : nullptr;
+    Log("body: animations for %s%s", woman ? "women" : "men", g_set ? "" : ", not found");
+    if (!g_set) return;
+    if (DetailedLog()) Log("body: set of animations %p, before %p", set, At<void*>(skeleton, S_SET));
+    At<void*>(skeleton, S_SET) = set;
+}
+
+// The game takes the set over from the other body when it gives the own one back.
+static void OwnAnimations(unsigned char* player)
+{
+    void* now = At<void*>(player, P_BODY);
+    void* own = At<void*>(player, P_OWN_BODY);
+    void* from = own ? At<void*>(own, B_SKELETON) : nullptr;
+    void* to = now ? At<void*>(now, B_SKELETON) : nullptr;
+    if (g_set && from && to && At<void*>(to, S_SET) == g_set) At<void*>(to, S_SET) = At<void*>(from, S_SET);
+    g_set = nullptr;
 }
 
 // What he puts on while he has another body, in a shop for example, hangs on that body's
@@ -551,6 +592,12 @@ void StartBody(unsigned char* exeBase)
         if (s == MH_OK) s = MH_EnableHook(move);
         Log("hide clothes hooks: %s", MH_StatusToString(s));
     }
+    if (s == MH_OK) {
+        target = exeBase + LEG_RVA;
+        s = MH_CreateHook(target, (void*)&LegDetour, (void**)&g_originalLeg);
+        if (s == MH_OK) s = MH_EnableHook(target);
+        Log("feet hook: %s", MH_StatusToString(s));
+    }
     target = exeBase + DELETE_RVA; // only for the log
     if (DetailedLog() && MH_CreateHook(target, (void*)&DeleteDetour, (void**)&g_originalDelete) == MH_OK) MH_EnableHook(target);
     if (s != MH_OK) TurnOff(Feature::Body, "A hook failed");
@@ -559,6 +606,7 @@ void StartBody(unsigned char* exeBase)
 void ChooseBody(int index)
 {
     if (index < 0 || index >= COUNT) return;
+    g_afterShop = 0;
     g_chosen = index;
     g_since = GetTickCount64();
 }
@@ -577,7 +625,9 @@ static void GiveBack(unsigned char* player)
 {
     Log("body: giving the own one back"); // first, in case it crashes
     WatchDeleted("the own body");
+    WatchStalls("the own body");
     ClothesToOwnBones(player);
+    OwnAnimations(player);
     OwnParts(player);
     Log("body: head off");
     Call<void>(GIVE_BACK_RVA, (void*)player, 1);
@@ -594,6 +644,7 @@ static void Change(unsigned char* player, void* definition)
     ((unsigned* (__thiscall*)(unsigned*, const char*, int, int))(g_base + HASH_RVA))(&hash, name, 0, -1);
     Log("body: %s, mesh \"%s\", %d heads, changing", name, At<const char*>(definition, D_NAME), At<int>(definition, D_HEADS));
     WatchDeleted("another body");
+    WatchStalls("another body");
     if (g_current) ClothesToOwnBones(player);
     if (g_ownDefinition) TakeOffAll(player); // of the person before; the change frees that body
     if (!(Call<unsigned>(CHANGE_RVA, (void*)player, hash, At<unsigned>(g_base, NO_HASH_RVA), 0) & 0xFF)) {
@@ -602,6 +653,9 @@ static void Change(unsigned char* player, void* definition)
         else Stop("own one");
         return;
     }
+    GiveAnimations(player, BODIES[g_chosen].woman);
+    if (DetailedLog()) Log("body: heels %d, %.3f %.3f %.3f %.3f", At<unsigned char>(player, P_HEELS), At<float>(player, P_HEELS + 4),
+        At<float>(player, P_HEELS + 8), At<float>(player, P_HEELS + 12), At<float>(player, P_HEELS + 16));
     PutOnHead(player, (unsigned char*)definition);
     SetGrips(player, (unsigned char*)definition);
     PutOnExtras(player, (unsigned char*)definition);
@@ -617,21 +671,56 @@ static void Change(unsigned char* player, void* definition)
     Log("body: %s, own one kept at %p", name, At<void*>(player, P_OWN_BODY));
 }
 
+static bool InShop()
+{
+    static unsigned last = 0;
+    unsigned now = 0;
+    for (unsigned shop : SHOPS_RVA) now = now << 8 | At<unsigned char>(g_base, shop);
+    if (now != last && DetailedLog()) Log("body: shop screens %06X", now);
+    last = now;
+    return (now & 0x010101) != 0;
+}
+
+// The shops show him with his clothes and light him, which only works with his own body. He
+// gets it back while one is open.
+static void UpdateShop(unsigned char* player)
+{
+    static ULONGLONG left = 0; // when the last one was open
+    if (InShop()) {
+        left = GetTickCount64();
+        if (Call<char>(IN_VEHICLE_RVA, (void*)player)) return;
+        if (g_chosen && g_chosen != g_current) { g_afterShop = g_chosen.load(); Stop("waits until the shop is closed"); }
+        if (!g_current) return;
+        if (!g_afterShop && g_chosen) g_afterShop = g_current.load();
+        Log("body: a shop is open");
+        GiveBack(player);
+    } else if (g_afterShop && GetTickCount64() - left > 1500) {
+        Log("body: the shop is closed");
+        ChooseBody(g_afterShop);
+    }
+}
+
 void UpdateBody(bool coop)
 {
     unsigned char* player = GetCurrentPlayer();
     if (!g_base || !player) return;
     ReleaseOld();
     ReportDeleted();
-    if (g_newPlayer.exchange(false) && (g_current || g_chosen)) { // he was made again, with his own body
+    if (g_newPlayer.exchange(false) && (g_current || g_chosen || g_afterShop)) { // he was made again, with his own body
         g_ownDefinition = nullptr; // gone with the player before, the rig of the head too
         g_headRig = NONE;
         g_items.clear(); // went with him
+        g_set = nullptr;
+        g_afterShop = 0;
         g_current = g_chosen = 0;
         Stop("own one after a load");
         return;
     }
     if (g_current && !At<void*>(player, P_OWN_BODY)) {
+        if (g_set && At<void*>(At<void*>(player, P_BODY), B_SKELETON))
+            At<void*>(At<void*>(At<void*>(player, P_BODY), B_SKELETON), S_SET) =
+                Call<void*>(SET_RVA, At<unsigned char>(player, P_WOMAN) ? "PLYF" : "PLYM"); // it took ours over
+        g_set = nullptr;
         OwnParts(player);
         FindAimBones(player);
         g_current = g_chosen = 0;
@@ -639,7 +728,8 @@ void UpdateBody(bool coop)
         return;
     }
     WatchAim(player);
-    if (coop) g_chosen = 0;
+    if (coop) g_chosen = g_afterShop = 0;
+    UpdateShop(player);
     const int chosen = g_chosen;
     if (chosen == g_current) {
         if (g_nextBody) Stop("as before");

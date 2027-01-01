@@ -24,7 +24,8 @@ enum : unsigned { // what stops working when the instruction is another one
 static const unsigned char CALL = 0xE8; // relative
 static const unsigned char PUSH = 0x68, LOAD_AL = 0xA0, LOAD_EAX = 0xA1, STORE_AL = 0xA2,
                            SET_EAX = 0xB8, FLOAT_1 = 0x0D, // xmm1
-                           SET_ECX = 0xB9, SET_ESI = 0xBE, SET_EDI = 0xBF;
+                           SET_ECX = 0xB9, SET_ESI = 0xBE, SET_EDI = 0xBF,
+                           TEST_AL = 0x05; // second byte of it
 static const Probe PROBES[] = {
     { 0x006F8812, PUSH, 0x048FE788, CORE }, // cheat flags
     { 0x006FA93B, PUSH, 0x048FE778, CORE }, // number of cheats
@@ -163,6 +164,11 @@ static const Probe PROBES[] = {
     { 0x00950B7F, CALL, 0x0047D030, BODY },
     { 0x009DE5C7, CALL, 0x009ED110, BODY }, // draw the clothes
     { 0x0099F156, CALL, 0x009EE610, BODY }, // move them
+    { 0x009E2A88, CALL, 0x0049D040, BODY }, // find a set of animations
+    { 0x00997B38, CALL, 0x00980B40, BODY }, // arms and legs that follow something
+    { 0x0083091F, TEST_AL, 0x056D41FE, BODY }, // shops that change the player: open or not
+    { 0x0082A120, LOAD_AL, 0x056D431E, BODY },
+    { 0x009F9C2A, LOAD_AL, 0x056D5276, BODY },
     { 0x009E3272, CALL, 0x00BBA400, BODY }, // request a model
     { 0x009E324E, CALL, 0x00BBA530, BODY }, // release it
     { 0x005198DA, CALL, 0x009B85A0, BODY }, // is he in a vehicle

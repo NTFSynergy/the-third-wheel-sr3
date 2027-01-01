@@ -23,6 +23,7 @@
 #include "weapons.h"
 #include "world.h"
 #include "settings.h"
+#include "stall.h"
 
 // Runs once per game tick. Addresses have the image base 0x00400000 in them.
 static const uintptr_t VA_TICK = 0x00608DC0;
@@ -117,6 +118,7 @@ static DWORD WINAPI Init(LPVOID)
         StartVoice((unsigned char*)g_base);
         StartSuits((unsigned char*)g_base);
         StartBody((unsigned char*)g_base); // after StartHomies()
+        StartStall((unsigned char*)g_base);
         ReadGameArt();
         StartOverlay();
         StartInputBlock();

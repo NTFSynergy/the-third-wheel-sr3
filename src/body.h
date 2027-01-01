@@ -9,6 +9,7 @@ int         BodyCount();
 const char* BodyName(int index);
 int         ChosenBody();
 int         CurrentBody(); // differs from the chosen one while the model loads
+bool        BodyWaitsForShop(); // he is himself while a shop shows him
 
 void StartBody(unsigned char* exeBase);
 

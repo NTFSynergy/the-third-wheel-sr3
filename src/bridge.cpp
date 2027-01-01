@@ -13,6 +13,7 @@
 #include "suits.h"
 #include "voice.h"
 #include "showroom.h"
+#include "stall.h"
 #include "teleport.h"
 #include "throttle.h"
 #include "timers.h"
@@ -170,6 +171,7 @@ const char* g_tickStep = "";
 
 void RunTickBridge(unsigned char* exeBase)
 {
+    StallTick();
     const bool coop = exeBase[COOP_RVA] != 0;
     std::vector<Request> pending;
     if (!coop) {
