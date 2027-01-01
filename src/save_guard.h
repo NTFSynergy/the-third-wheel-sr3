@@ -3,4 +3,5 @@
 
 // The game saves some values that a cheat of ours changes only for now. Without this they
 // would still be there after loading, with every cheat off. The city has its own in city.cpp.
-void StartSaveGuard(unsigned char* exeBase); // after MH_Initialize()
+void StartSaveGuard(unsigned char* exeBase);
+bool SaveGuarded(); // the hook is in place // after MH_Initialize()

@@ -588,7 +588,7 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
         }
         if (ChosenBody()) Row("Bahamut", Kind::Push, "Hidden", false, "Not while you play as somebody");
         else if (Toggle("Bahamut", AvatarWanted(), AvatarWanted() && !AvatarOn() ? "Loading, get out of the vehicle if you are in one"
-                        : "Test, may crash: the giant from the fight with Matt Miller. Fists with attack, stomp, flames and dash with the buttons for grenades and vehicles. Off after a load, in clothes shops and some cutscenes"))
+                        : "Test, may crash: the giant from the fight with Matt Miller. Sword or fists with attack, stomp, flames and dash with the buttons for grenades and vehicles. Off after a load, in clothes shops and some cutscenes"))
             PostCommand(Command::Avatar, !AvatarWanted());
     }
     {

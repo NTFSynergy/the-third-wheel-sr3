@@ -13,4 +13,5 @@ bool AvatarOn();     // he is it right now
 void WantAvatar(bool on);
 void StartAvatar(unsigned char* exeBase);
 void UpdateAvatar(bool coop);         // every tick, before UpdateSuits()
+void SwordOutOfSave(bool out);        // before and after the game fills in a save
 void AvatarOffNow(const char* why);   // before the game unloads the model

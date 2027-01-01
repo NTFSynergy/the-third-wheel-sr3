@@ -105,7 +105,7 @@ static const Probe PROBES[] = {
     { 0x00600312, CALL, 0x005FF6E0, DUAL_WIELD }, // equip slot
     { 0x0066A414, CALL, 0x00AC0970, EXTRA }, // vehicle type
     { 0x006F780D, CALL, 0x006F74C0, EXTRA }, // vehicle cheat
-    { 0x006F69C8, CALL, 0x00B800B0, ARMORY }, // weapon cheat: weapon from name
+    { 0x006F69C8, CALL, 0x00B800B0, ARMORY | BODY }, // weapon cheat: weapon from name
     { 0x006F6A1E, CALL, 0x005FE0D0, ARMORY | DUAL_WIELD }, // weapon in a slot
     { 0x006F6A3B, CALL, 0x009BF4D0, ARMORY }, // missing ammo
     { 0x006F6A46, CALL, 0x009BF1E0, ARMORY }, // add ammo
@@ -194,6 +194,9 @@ static const Probe PROBES[] = {
     { 0x0058EBDA, CALL, 0x005C3BF0, BODY }, // effect by name
     { 0x005A1DE9, CALL, 0x005CDBC0, BODY }, // effect: play
     { 0x005A1E9E, CALL, 0x005CE830, BODY }, // effect: stop
+    { 0x006F6A64, CALL, 0x006018C0, BODY }, // gets a weapon
+    { 0x009CF638, CALL, 0x00600FE0, BODY }, // loses a weapon
+    { 0x005E743A, CALL, 0x005E4580, BODY }, // the avatar's shockwave
     { 0x006D1022, CALL, 0x0048A830, BODY }, // sounds of a mission
     { 0x006D1075, CALL, 0x0048AAD0, BODY }, // the same, off
     { 0x00560989, CALL, 0x004897D0, BODY }, // sound name to number
