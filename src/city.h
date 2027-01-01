@@ -9,6 +9,7 @@ int  CityPartCount();
 const CityPart& GetCityPart(int part);
 int  ReadCityPart(int part);              // any thread: what is chosen, 0 = as in the story
 bool CityReady();                         // any thread: false during a mission
+bool CityPartYours(int part);             // any thread: false for a crib the player does not have
 void RequestCityPart(int part, int choice); // any thread
 
 void StartCity(unsigned char* exeBase); // after MH_Initialize()

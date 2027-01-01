@@ -122,7 +122,7 @@ static const Probe PROBES[] = {
     { 0x007E6513, CALL, 0x007E5240, HOMIES }, // blocked by a mission?
     { 0x007E681C, CALL, 0x0094A140, HOMIES }, // set team
     { 0x00A41CB3, CALL, 0x00852DF0, HOMIES | BODY }, // delete an object
-    { 0x007E72B5, CALL, 0x00848FE0, HOMIES | SUITS | CITY }, // text from its hash
+    { 0x007E72B5, CALL, 0x00848FE0, HOMIES | SUITS }, // text from its hash
     { 0x007E4AB0, LOAD_EAX, 0x056B4CD4, HOMIES }, // number of homies
     { 0x007E5430, LOAD_EAX, 0x056B4CD8, HOMIES }, // of those in the first list
     { 0x007E4F05, SET_EDI, 0x056B7700, HOMIES }, // second list
@@ -187,6 +187,7 @@ static const Probe PROBES[] = {
     { 0x0070163E, CALL, 0x006CDB60, CITY }, // is a mission running
     { 0x005FE1F4, CALL, 0x005FD3A0, DUAL_WIELD }, // weapon in hand
     { 0x0071A5F0, LOAD_EAX, 0x04929CD4, UPGRADES }, // the entry of nitrous
+    { 0x00961ABA, CALL, 0x009DCDD0, UPGRADES }, // what the upgrades leave of a damage
     { 0x00A4055C, CALL, 0x0094C240, UPGRADES }, // no health regeneration
     { 0x009DCF48, LOAD_AL, 0x05A423BB, UPGRADES }, // no ragdoll
     { 0x005E8A25, SET_ECX, 0x048A74B0, UPGRADES }, // number of collectibles of a kind

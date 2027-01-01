@@ -1,6 +1,7 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
 #include <math.h>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include "MinHook.h"
@@ -40,6 +41,9 @@ static const unsigned SET_NITROUS_RVA  = 0x00AB5DC0 - BASE; // cdecl(vehicle, on
 static const unsigned RAGDOLL_RVA      = 0x05A423BB - BASE; // 1 = explosions do not throw the player around
 static const unsigned NO_REGEN_RVA = 0x0094C240 - BASE; // thiscall(human, byte), as Lua character_dont_regenerate
 static const unsigned P_FORCE_FLAGS = 0x1C98, BIT_NO_REGEN = 0x02; // in the player
+// In the player, float, 1 = no upgrade: five kinds of damage, and how fast the health comes back.
+static const unsigned P_RESIST = 0x2758, P_REGEN_GAIN = 0x2770;
+static const int KINDS = 5;
 static const unsigned P_FINDER = 0x1D99, BIT_FINDER = 0x04; // in the player
 
 static const unsigned ADD_RESPECT_RVA  = 0x009E1960 - BASE; // cdecl(player, points, why)
@@ -57,6 +61,7 @@ static const unsigned O_POSITION = 0x40;
 template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)p + offset); }
 
 static unsigned char* g_base = nullptr;
+static std::atomic<bool> g_suspended(false); // co-op
 static std::mutex     g_lock; // guards g_progress
 static Progress       g_progress = {};
 
@@ -148,6 +153,9 @@ void ResetAllUpgrades()
         e[E_OWNED] = 0; // when a save is loaded, only the owned ones are applied
         ++taken;
     }
+    // But the save also keeps what these two have added up to.
+    for (int i = 0; i < KINDS; ++i) At<float>(GetCurrentPlayer(), P_RESIST + i * 4) = 1.0f;
+    At<float>(GetCurrentPlayer(), P_REGEN_GAIN) = 1.0f;
     Log("upgrades: %d taken away", taken);
 }
 
@@ -194,6 +202,44 @@ static void HoldRegeneration(unsigned char* player, bool coop)
     if (want == is || (!want && !g_noRegenOurs)) { if (!is) g_noRegenOurs = false; return; }
     ((void (__thiscall*)(void*, unsigned char))(g_base + NO_REGEN_RVA))(player, want);
     g_noRegenOurs = want;
+}
+
+// What is left of each kind of damage after the upgrades: 1 = all, 0 = nothing. Bullets,
+// explosions, vehicles, fire and falling. The save keeps these numbers apart from what he owns,
+// so they are never changed for "Ignored". The game asks one function for them.
+static const unsigned RESIST_RVA = 0x009DCDD0 - BASE; // cdecl(player, kind), returns what is left
+static const unsigned CHEATS_RVA = 0x048FE788 - BASE, CHEAT_GOD_MODE = 0x00010000; // 0 for that one too
+typedef float (__cdecl *ResistFn)(void* player, int kind);
+static ResistFn g_originalResist = nullptr;
+static std::atomic<bool> g_ignore(false), g_stops(false);
+
+bool UpgradesStopDamage() { return g_stops; }
+
+void IgnoreResistance(bool on)
+{
+    g_ignore = on;
+    Log("damage upgrades: %s", on ? "ignored" : "as bought");
+}
+
+static float __cdecl ResistDetour(void* player, int kind)
+{
+    const float left = g_originalResist(player, kind);
+    if (!g_ignore || g_suspended || !player || player != GetCurrentPlayer()
+        || (At<unsigned>(g_base, CHEATS_RVA) & CHEAT_GOD_MODE)) return left;
+    return 1.0f;
+}
+
+static void LookAtResistance(unsigned char* player)
+{
+    static float known[KINDS] = { -1.0f };
+    const float* left = &At<float>(player, P_RESIST);
+    if (memcmp(known, left, sizeof(known)) != 0)
+        Log("left by the damage upgrades: bullets %.2f, explosions %.2f, vehicles %.2f, fire %.2f, falling %.2f",
+            left[0], left[1], left[2], left[3], left[4]);
+    memcpy(known, left, sizeof(known));
+    bool stops = false;
+    for (int i = 0; i < KINDS; ++i) stops = stops || left[i] == 0.0f;
+    g_stops = stops && !g_ignore;
 }
 
 void SetCollectibleFinder(bool on)
@@ -244,7 +290,6 @@ static void ApplySwitches(unsigned char* player, bool coop)
 typedef void (__cdecl *AddRespectFn)(void* player, int points, int why);
 static AddRespectFn g_originalAdd = nullptr;
 static float g_gain = 1.0f;
-static bool  g_suspended = false;
 
 static void __cdecl AddRespectDetour(void* player, int points, int why)
 {
@@ -306,6 +351,9 @@ void StartUpgradeHook(unsigned char* exeBase)
     MH_STATUS s = MH_CreateHook(target, (void*)&AddRespectDetour, (void**)&g_originalAdd);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("respect hook: %s", MH_StatusToString(s));
+    if (s == MH_OK) s = MH_CreateHook(exeBase + RESIST_RVA, (void*)&ResistDetour, (void**)&g_originalResist);
+    if (s == MH_OK) s = MH_EnableHook(exeBase + RESIST_RVA);
+    Log("damage upgrades hook: %s", MH_StatusToString(s));
     if (s != MH_OK) TurnOff(Feature::Upgrades, "A hook failed");
 }
 
@@ -400,6 +448,7 @@ void UpdateUpgrades(bool coop)
     if (!g_base || !player) return;
     ApplySwitches(player, coop);
     HoldRegeneration(player, coop);
+    LookAtResistance(player);
     static ULONGLONG last = 0;
     if (GetTickCount64() - last < 500) return;
     last = GetTickCount64();

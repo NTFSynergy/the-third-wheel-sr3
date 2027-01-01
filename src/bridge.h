@@ -24,6 +24,7 @@ enum class Command {
     Nitrous, NoRagdoll,            // i = Bought
     CollectibleFinder,             // i = 0 or 1
     NoRegeneration,                // i = 0 or 1
+    IgnoreResistance,              // i = 0 or 1
     NeverHated,                    // i = 0 or 1
     GoToCollectible,               // i = kind, 0 = any
     RespectGain,                   // f = factor

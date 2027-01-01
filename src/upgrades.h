@@ -22,6 +22,8 @@ void UpdateUpgrades(bool coop);                       // every tick
 void SetUpgrade(UpgradeSetting which, Bought value);
 void SetCollectibleFinder(bool on);
 void SetNoRegeneration(bool on);
+void IgnoreResistance(bool on); // the upgrades against damage
+bool UpgradesStopDamage();      // any thread: some kind of damage does nothing because of them
 void SetRespectGain(float factor);
 void SetRespectLevel(int level);                      // from 1
 void GetAllUpgrades();

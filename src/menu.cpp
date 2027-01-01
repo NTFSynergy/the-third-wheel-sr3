@@ -264,6 +264,7 @@ static struct {
     int  dual = 0, nitrous = 0, ragdoll = 0; // Bought
     bool finder = false;
     bool noRegen = false;
+    int  noResist = 0;            // not remembered
     int  neverHated = 0;
     int  gain = 0;                // index in GAINS
     int  rate = 0;                // index in RATE; not remembered
@@ -508,7 +509,8 @@ static void DrawSuits()
 
 static void DrawPlayer(const std::vector<GameCheat>& cheats)
 {
-    BitToggle("God mode", PLAYER_INVULNERABLE, "Only you. Vehicles have their own No damage");
+    BitToggle("God mode", PLAYER_INVULNERABLE, UpgradesStopDamage() ? "Your upgrades stop damage too, see Damage upgrades"
+        : "Only you. Vehicles have their own No damage");
     BitToggle("Never die", PLAYER_NEVER_DIE, "You take damage but survive it");
     FlagToggle("Infinite sprint", FLAG_SPRINT);
     if (Toggle("Super powered", M.super, "Runs faster, cars do not knock you over")) {
@@ -523,6 +525,12 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
             M.noRegen = !M.noRegen;
             PostCommand(Command::NoRegeneration, M.noRegen);
         }
+    }
+    {
+        const Need need(Feature::Upgrades);
+        static const char* const DAMAGE[] = { "As bought", "Ignored" };
+        if (Choice("Damage upgrades", M.noResist, DAMAGE, 2, "The last of each kind stops all of its damage. Ignored: as without them"))
+            PostCommand(Command::IgnoreResistance, M.noResist);
     }
     Multiplier("Damage taken", Command::DamageTaken, M.taken, 10);
     Multiplier("Damage dealt", Command::DamageDealt, M.dealt, 20);
@@ -784,6 +792,7 @@ static void DrawCity()
             const CityPart& part = GetCityPart(i);
             int choice = ReadCityPart(i);
             if (!ready) Row(part.name, Kind::Push, "Mission", false, "Not during a mission");
+            else if (!CityPartYours(i) && Works(Feature::City)) Row(part.name, Kind::Push, "Not yours", false, "Needs the crib");
             else if (Choice(part.name, choice, part.choices, part.count, part.help)) RequestCityPart(i, choice);
         }
     }

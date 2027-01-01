@@ -67,7 +67,7 @@ static Feature Needs(Command c)
     case Command::Weapon: return Feature::FireRate;
     case Command::RefillAmmo: case Command::GiveWeapon: return Feature::Armory;
     case Command::DualWield: return Feature::DualWield;
-    case Command::Nitrous: case Command::NoRagdoll: case Command::CollectibleFinder: case Command::NoRegeneration: case Command::GoToCollectible:
+    case Command::Nitrous: case Command::NoRagdoll: case Command::CollectibleFinder: case Command::NoRegeneration: case Command::IgnoreResistance: case Command::GoToCollectible:
     case Command::RespectGain: case Command::RespectLevel: case Command::GetAllUpgrades:
     case Command::ResetAllUpgrades: case Command::TakeOverDistrict: case Command::TakeOverCity: return Feature::Upgrades;
     case Command::GiveVehicle: return Feature::ExtraVehicles;
@@ -119,6 +119,7 @@ static void Execute(const Request& r, unsigned char* base)
     case Command::DualWield:    SetDualWield(r.i); break;
     case Command::Nitrous:      SetUpgrade(UpgradeSetting::Nitrous, (Bought)r.i); break;
     case Command::NoRagdoll:    SetUpgrade(UpgradeSetting::NoRagdoll, (Bought)r.i); break;
+    case Command::IgnoreResistance: IgnoreResistance(r.i != 0); break;
     case Command::NoRegeneration: SetNoRegeneration(r.i != 0); break;
     case Command::CollectibleFinder: SetCollectibleFinder(r.i != 0); break;
     case Command::NeverHated: NeverHated(r.i != 0); break;
