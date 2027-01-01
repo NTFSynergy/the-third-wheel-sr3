@@ -35,12 +35,13 @@ const unsigned HASH_RVA     = 0x00DA2A90 - BASE; // this = result, (text, 0, -1)
 // Names from the game's own script, sr3_city.lua.
 enum Zone { TOWER_SAINTS, TOWER_DAMAGED, HQ_DAMAGED, THERMOPYLAE, THERMOPYLAE_INSIDE, THERMOPYLAE_WRECK, DAEDALUS,
             STAG, LOCKDOWN, CHEMICALS, ZOMBIES, RUBBLE, NAMED,
-            SAFEWORD, CASINO = SAFEWORD + 3, REACTORS = CASINO + 3, ZONES = REACTORS + 3 }; // three each, known only in the game
-const char* const ZONE_NAMES[ZONES] = {
+            SAFEWORD = NAMED, CASINO = SAFEWORD + 3, REACTORS = CASINO + 3, ZONES = REACTORS + 3 }; // three each, known only in the game
+const char* const ZONE_NAMES[] = {
     "tower_saints", "tower_dmg", "hq_dmg", "thermext1", "therm2", "therm3_dst", "daedext1",
     "stag", "lockdown", "chemcrash", "zombies", "rubble",
     "safeword 1", "safeword 2", "safeword 3", "casino 1", "casino 2", "casino 3", "reactors 1", "reactors 2", "reactors 3",
 };
+static_assert(sizeof(ZONE_NAMES) / sizeof(ZONE_NAMES[0]) == ZONES, "one name for each"); // a missing one crashes the log
 #define BIT(zone) (1u << (zone))
 
 const char* const TOWER[]  = { "As in the story", "Untouched", "Saints", "Damaged" };
