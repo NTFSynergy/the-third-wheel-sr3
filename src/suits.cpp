@@ -4,6 +4,7 @@
 #include <mutex>
 #include <string.h>
 #include "MinHook.h"
+#include "bridge.h"
 #include "cheats.h"
 #include "suits.h"
 #include "version_check.h"
@@ -103,6 +104,30 @@ void SuitsNewPlayer()
     g_bare = g_undress = false;
 }
 
+// ---- Naked ----
+
+// Streaking, passers-by and his face ask this. Somebody else's body wears nothing of the
+// player's own, and the game would take it for naked.
+static const unsigned IS_NAKED_RVA = 0x006B7DE0 - BASE; // cdecl(human, bare chest is enough or not)
+typedef unsigned (__cdecl* IsNakedFn)(void* human, int chest);
+static IsNakedFn g_originalIsNaked = nullptr;
+static std::atomic<int> g_naked((int)Naked::AsHeIs);
+
+static unsigned __cdecl IsNakedDetour(void* human, int chest)
+{
+    if (!human || human != GetCurrentPlayer() || IsCoop()) return g_originalIsNaked(human, chest);
+    const Naked n = (Naked)g_naked.load();
+    if (n == Naked::Always) return 1;
+    if (n == Naked::Never || IsBare()) return 0;
+    return g_originalIsNaked(human, chest);
+}
+
+void CountAsNaked(Naked n)
+{
+    g_naked = (int)n;
+    Log("counts as naked: %s", n == Naked::Always ? "always" : n == Naked::Never ? "never" : "as he is");
+}
+
 // ---- The save ----
 
 // The game asks this for the save and for checkpoints. They get his own clothes, not the suit.
@@ -143,6 +168,12 @@ void StartSuits(unsigned char* exeBase)
     MH_STATUS s = MH_CreateHook(target, (void*)&RememberDetour, (void**)&g_originalRemember);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("clothes hook: %s", MH_StatusToString(s));
+    if (s == MH_OK) {
+        target = exeBase + IS_NAKED_RVA;
+        s = MH_CreateHook(target, (void*)&IsNakedDetour, (void**)&g_originalIsNaked);
+        if (s == MH_OK) s = MH_EnableHook(target);
+        Log("naked hook: %s", MH_StatusToString(s));
+    }
     if (s != MH_OK) TurnOff(Feature::Suits, "A hook failed");
 }
 

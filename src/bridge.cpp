@@ -72,7 +72,7 @@ static Feature Needs(Command c)
     case Command::CallHomie: case Command::SpawnGuard: case Command::SendHome: case Command::SendAllHome:
     case Command::FollowerLimit: return Feature::Homies;
     case Command::Voice: return Feature::Voice;
-    case Command::Suit: return Feature::Suits;
+    case Command::Suit: case Command::CountAsNaked: return Feature::Suits;
     case Command::Body: return Feature::Body;
     default: return Feature::Core;
     }
@@ -133,6 +133,7 @@ static void Execute(const Request& r, unsigned char* base)
     case Command::FollowerLimit: SetFollowerLimit(r.i); break;
     case Command::Voice:         SetVoice(r.i); break;
     case Command::Suit:          WearSuit(r.i); break;
+    case Command::CountAsNaked:  CountAsNaked((Naked)r.i); break;
     case Command::Body:          ChooseBody(r.i); break;
     case Command::AddCash:      AddCash(r.i); break;
     case Command::StepTimeStage: StepTimeStage(base, r.i); break;

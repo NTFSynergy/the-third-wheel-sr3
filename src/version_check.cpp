@@ -132,6 +132,7 @@ static const Probe PROBES[] = {
     { 0x00642011, CALL, 0x008F8730, ALLIES }, // icon over an object
     { 0x00A273BF, CALL, 0x00A272C0, ALLIES }, // human from the name in a mission
     { 0x00605BC0, LOAD_EAX, 0x065382B4, WORLD }, // everything in the world
+    { 0x005198FC, CALL, 0x006B7DE0, SUITS }, // is he naked
     { 0x005E4BDF, CALL, 0x00823FB0, SUITS }, // put on a piece of clothing
     { 0x005E4BE4, CALL, 0x00552B90, SUITS }, // its sound
     { 0x008241F3, CALL, 0x008206A0, SUITS }, // what is worn in a slot

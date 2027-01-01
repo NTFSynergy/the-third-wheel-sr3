@@ -6,7 +6,7 @@
 // What the mod remembers between game starts, in an .ini file next to the .asi.
 // Deliberately left out: pratfalls, one-hit kills, vehicle smash, pedestrian
 // types, low gravity, raining peds, player size, notoriety levels, time of day,
-// freezing timers, super powered, engine power, fire rate, traffic, patrols, game speed.
+// freezing timers, counting as naked, super powered, engine power, fire rate, traffic, patrols, game speed.
 static const int MAX_PLACES = 50;
 struct Settings {
     bool godMode = false, neverDie = false, sprint = false;

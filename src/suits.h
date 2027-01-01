@@ -16,6 +16,10 @@ struct Suit {
 std::vector<Suit> ReadSuits(); // empty until the game has loaded
 int CurrentSuit();
 
+// Whether he counts as naked, for Streaking and for how people react.
+enum class Naked { AsHeIs, Never, Always };
+void CountAsNaked(Naked n);
+
 void StartSuits(unsigned char* exeBase);
 void SuitsAfterLoad(); // the game is loading, his clothes come from the save
 void SuitsNewPlayer(); // he is being made again

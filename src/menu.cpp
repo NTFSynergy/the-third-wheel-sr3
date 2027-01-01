@@ -543,6 +543,13 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
             PostCommand(Command::Body, body);
         }
     }
+    {
+        const Need need(Feature::Suits);
+        static const char* const NAKED[] = { "As you are", "Never", "Always" }; // as in Naked
+        static int naked = 0;
+        if (Choice("Counts as naked", naked, NAKED, 3, "For Streaking and how people react. As you are: not while you play as somebody"))
+            PostCommand(Command::CountAsNaked, naked);
+    }
     static const int CASH[] = { 10000, 100000, 1000000 };
     static const char* const CASH_NAMES[] = { "Cash $10,000", "Cash $100,000", "Cash $1,000,000" };
     for (int i = 0; i < 3; ++i)
