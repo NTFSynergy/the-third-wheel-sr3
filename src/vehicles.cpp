@@ -160,6 +160,7 @@ bool MoveVehicleHere(const unsigned (&handle)[2], float distance)
 
 static float    g_want[(int)VehicleSetting::Count] = { 0.0f, 0.0f, 0.0f, 1.0f, 1.0f };
 static unsigned g_car[2] = {};      // the one that was changed
+static unsigned g_lastCar[2] = {};  // the last one he was in
 static std::atomic<void*> g_carObject(nullptr);
 static bool     g_glassSet, g_flipSet, g_tyresSet; // by us, so undone by us
 static bool     g_powerChanged = false;
@@ -213,6 +214,31 @@ void SetVehicle(VehicleSetting which, float value)
     Log("vehicle, %s: %.1f", NAMES[(int)which], value);
 }
 
+// Puts the vehicle the player is in, or was in last, upright where it is. It keeps the
+// direction it points in.
+void FlipVehicle()
+{
+    unsigned char* player = GetCurrentPlayer();
+    unsigned char* car = g_base ? Find(g_lastCar) : nullptr;
+    if (!player || !car) { Log("flip: no vehicle"); return; }
+    const float* old = &At<float>(car, O_MATRIX); // right, up, forward
+    const float* ahead = old + 6;
+    float length = sqrtf(ahead[0] * ahead[0] + ahead[2] * ahead[2]);
+    if (!(length > 0.1f)) { // it stands on its nose or its tail
+        ahead = &At<float>(player, O_FORWARD);
+        length = sqrtf(ahead[0] * ahead[0] + ahead[2] * ahead[2]);
+        if (!(length > 0.1f)) return;
+    }
+    const float x = ahead[0] / length, z = ahead[2] / length;
+    // right = up x forward, in the game's own sense of direction
+    const float cross[3] = { old[4] * old[8] - old[5] * old[7], old[5] * old[6] - old[3] * old[8], old[3] * old[7] - old[4] * old[6] };
+    const float side = cross[0] * old[0] + cross[1] * old[1] + cross[2] * old[2] < 0.0f ? -1.0f : 1.0f;
+    const float matrix[9] = { z * side, 0.0f, -x * side, 0.0f, 1.0f, 0.0f, x, 0.0f, z };
+    const float* at = &At<float>(car, O_POSITION);
+    Log("flip: up was %.2f", old[4]);
+    ((TeleportFn)(g_base + TELEPORT_RVA))(car, at[0], at[1] + 1.0f, at[2], matrix, 1, 0);
+}
+
 void UpdateVehicle(bool coop)
 {
     if (!g_base) return;
@@ -226,6 +252,7 @@ void UpdateVehicle(bool coop)
         unsigned char* car = Find(now);
         if (!car) return;
         memcpy(g_car, now, sizeof(now));
+        memcpy(g_lastCar, now, sizeof(now));
     }
     unsigned char* car = Find(g_car);
     g_carObject = car;

@@ -1,0 +1,205 @@
+// The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
+#include <windows.h>
+#include <atomic>
+#include <stdio.h>
+#include <string>
+#include <vector>
+#include "MinHook.h"
+#include "cheats.h"
+#include "city.h"
+#include "version_check.h"
+
+void Log(const char* fmt, ...); // main.cpp
+
+namespace {
+
+const unsigned BASE = 0x00400000;
+const unsigned SWAP_IN_RVA  = 0x00849920 - BASE; // cdecl(hash of the name), as Lua city_zone_swap(name)
+const unsigned SWAP_OUT_RVA = 0x00849950 - BASE; // the same with false
+const unsigned COUNT_RVA    = 0x05835208 - BASE; // number of zones that are swapped in
+const unsigned ZONES_RVA    = 0x05835210 - BASE; // their hashes, at most 64
+const unsigned MISSION_RVA  = 0x006CDB60 - BASE; // cdecl, is a mission running
+const unsigned HASH_RVA     = 0x00DA2A90 - BASE; // this = result, (text, 0, -1)
+
+// Names from the game's own script, sr3_city.lua.
+enum Zone { TOWER_SAINTS, TOWER_DAMAGED, HQ_DAMAGED, THERMOPYLAE, THERMOPYLAE_INSIDE, THERMOPYLAE_WRECK, DAEDALUS,
+            STAG, LOCKDOWN, CHEMICALS, ZOMBIES, RUBBLE, ZONES };
+const char* const ZONE_NAMES[ZONES] = {
+    "tower_saints", "tower_dmg", "hq_dmg", "thermext1", "therm2", "therm3_dst", "daedext1",
+    "stag", "lockdown", "chemcrash", "zombies", "rubble",
+};
+#define BIT(zone) (1u << (zone))
+
+const char* const TOWER[]  = { "As in the story", "Untouched", "Saints", "Damaged" };
+const char* const HQ[]     = { "As in the story", "Whole", "Damaged" };
+const char* const THERMO[] = { "As in the story", "Gone", "There", "Wreck" };
+const char* const DAED[]   = { "As in the story", "Gone", "There" };
+const char* const SWITCH[] = { "As in the story", "Off", "On" };
+const char* const ISLAND[] = { "As in the story", "Normal", "Zombies" };
+const char* const STATUE[] = { "As in the story", "Whole", "Destroyed" };
+
+const char* const ENDS = sizeof(MOD_STAGE) > 1 ? "Test on a separate save. Ends when a mission starts" : "Ends when a mission starts";
+
+struct Part { CityPart shown; unsigned all; unsigned in[3]; }; // in[i] = what choice i + 1 swaps in
+const Part PARTS[] = {
+    { { "Syndicate Tower", ENDS, TOWER, 4 },
+      BIT(TOWER_SAINTS) | BIT(TOWER_DAMAGED), { 0, BIT(TOWER_SAINTS), BIT(TOWER_DAMAGED) } },
+    { { "Saints HQ", ENDS, HQ, 3 }, BIT(HQ_DAMAGED), { 0, BIT(HQ_DAMAGED) } },
+    { { "STAG downtown", "Their buildings and barriers", SWITCH, 3 }, BIT(STAG), { 0, BIT(STAG) } },
+    { { "Lockdown", "Downtown closed, bridges up. Cars may still drive onto them", SWITCH, 3 }, BIT(LOCKDOWN), { 0, BIT(LOCKDOWN) } },
+    { { "Thermopylae", "STAG's aircraft carrier, south of downtown", THERMO, 4 },
+      BIT(THERMOPYLAE) | BIT(THERMOPYLAE_INSIDE) | BIT(THERMOPYLAE_WRECK),
+      { 0, BIT(THERMOPYLAE) | BIT(THERMOPYLAE_INSIDE), BIT(THERMOPYLAE_WRECK) } },
+    { { "Daedalus", "STAG's flying carrier", DAED, 3 }, BIT(DAEDALUS), { 0, BIT(DAEDALUS) } },
+    { { "Arapice Island", "The place only, not who walks there", ISLAND, 3 },
+      BIT(CHEMICALS) | BIT(ZOMBIES), { 0, BIT(CHEMICALS) | BIT(ZOMBIES) } },
+    { { "Magarac statue", ENDS, STATUE, 3 }, BIT(RUBBLE), { 0, BIT(RUBBLE) } },
+};
+const int PART_COUNT = sizeof(PARTS) / sizeof(PARTS[0]);
+
+typedef unsigned (__cdecl* SwapFn)(unsigned* zone);
+typedef unsigned char (__cdecl* IsMissionFn)();
+
+unsigned char* g_base = nullptr;
+SwapFn g_originalIn = nullptr, g_originalOut = nullptr;
+std::atomic<int>  g_wanted[PART_COUNT]; // what the menu shows
+std::atomic<bool> g_ready(false);
+int      g_now[PART_COUNT] = {};        // what is done
+unsigned g_story[PART_COUNT] = {};      // what was in before the first change
+unsigned g_hashes[ZONES] = {};
+bool     g_ours = false;                // we are the one calling
+std::vector<unsigned> g_known;          // for the log
+bool     g_afterLoad = true;
+
+template <class T> T& At(unsigned rva) { return *(T*)(g_base + rva); }
+
+void FindHashes()
+{
+    for (int i = 0; i < ZONES && !g_hashes[i]; ++i)
+        ((unsigned* (__thiscall*)(unsigned*, const char*, int, int))(g_base + HASH_RVA))(&g_hashes[i], ZONE_NAMES[i], 0, -1);
+}
+
+std::vector<unsigned> SwappedIn()
+{
+    const int count = At<int>(COUNT_RVA);
+    const unsigned* zones = &At<unsigned>(ZONES_RVA);
+    return count > 0 && count <= 64 ? std::vector<unsigned>(zones, zones + count) : std::vector<unsigned>();
+}
+
+unsigned NowIn()
+{
+    unsigned in = 0;
+    for (unsigned hash : SwappedIn())
+        for (int i = 0; i < ZONES; ++i) if (g_hashes[i] == hash) in |= BIT(i);
+    return in;
+}
+
+// The game itself swaps one that we changed: from now on the story decides there again.
+void StorySwaps(const unsigned* zone, bool in)
+{
+    if (g_ours || !zone) return;
+    for (int i = 0; i < ZONES; ++i) {
+        if (!g_hashes[i] || g_hashes[i] != *zone) continue;
+        for (int p = 0; p < PART_COUNT; ++p) {
+            if (!(PARTS[p].all & BIT(i)) || !g_now[p]) continue;
+            g_story[p] = in ? g_story[p] | BIT(i) : g_story[p] & ~BIT(i);
+            g_wanted[p] = 0; // the next tick puts the rest back
+            Log("city: the game swaps %s %s, back to the story there", ZONE_NAMES[i], in ? "in" : "out");
+        }
+    }
+}
+
+unsigned __cdecl InDetour(unsigned* zone)  { StorySwaps(zone, true);  return g_originalIn(zone); }
+unsigned __cdecl OutDetour(unsigned* zone) { StorySwaps(zone, false); return g_originalOut(zone); }
+
+void Swap(int zone, bool in)
+{
+    g_ours = true;
+    const unsigned done = (in ? g_originalIn : g_originalOut)(&g_hashes[zone]) & 0xFF;
+    g_ours = false;
+    Log("city: %s %s%s", ZONE_NAMES[zone], in ? "in" : "out", done ? "" : ", the game refused");
+}
+
+void Apply(int p, int choice)
+{
+    const Part& part = PARTS[p];
+    const unsigned before = NowIn();
+    if (!g_now[p]) g_story[p] = before & part.all;
+    const unsigned want = choice ? part.in[choice - 1] : g_story[p];
+    // Out first, so that two of the same place are never there together.
+    for (int i = 0; i < ZONES; ++i) if ((part.all & BIT(i)) && (before & BIT(i)) && !(want & BIT(i))) Swap(i, false);
+    for (int i = 0; i < ZONES; ++i) if ((part.all & BIT(i)) && !(before & BIT(i)) && (want & BIT(i))) Swap(i, true);
+    g_now[p] = choice;
+    Log("city: %s: %s", part.shown.name, part.shown.choices[choice]);
+}
+
+// Also answers whether a save keeps them.
+void LogZones()
+{
+    static ULONGLONG next = 0;
+    if (GetTickCount64() < next) return;
+    next = GetTickCount64() + 1000;
+    const std::vector<unsigned> now = SwappedIn();
+    if (now == g_known && !g_afterLoad) return;
+    std::string names;
+    for (unsigned hash : now) {
+        char text[16];
+        snprintf(text, sizeof(text), "%08X", hash);
+        const char* name = text;
+        for (int i = 0; i < ZONES; ++i) if (g_hashes[i] == hash) name = ZONE_NAMES[i];
+        names += std::string(" ") + name;
+    }
+    Log("city: %d zones swapped in%s:%s", (int)now.size(), g_afterLoad ? " after a load" : "", names.c_str());
+    g_known = now;
+    g_afterLoad = false;
+}
+
+MH_STATUS Hook(unsigned rva, void* detour, void** original)
+{
+    MH_STATUS s = MH_CreateHook(g_base + rva, detour, original);
+    return s == MH_OK ? MH_EnableHook(g_base + rva) : s;
+}
+
+} // namespace
+
+int CityPartCount() { return PART_COUNT; }
+const CityPart& GetCityPart(int part) { return PARTS[part].shown; }
+int ReadCityPart(int part) { return g_wanted[part]; }
+bool CityReady() { return g_ready; }
+
+void RequestCityPart(int part, int choice)
+{
+    if (part >= 0 && part < PART_COUNT && choice >= 0 && choice < PARTS[part].shown.count) g_wanted[part] = choice;
+}
+
+void StartCity(unsigned char* exeBase)
+{
+    g_base = exeBase;
+    if (!Works(Feature::City)) return;
+    MH_STATUS s = Hook(SWAP_IN_RVA, (void*)&InDetour, (void**)&g_originalIn);
+    if (s == MH_OK) s = Hook(SWAP_OUT_RVA, (void*)&OutDetour, (void**)&g_originalOut);
+    Log("city hooks: %s", MH_StatusToString(s));
+    if (s != MH_OK) TurnOff(Feature::City, "A hook failed");
+}
+
+// The game sets its list up again, so there is nothing to put back.
+void CityAfterLoad()
+{
+    for (int p = 0; p < PART_COUNT; ++p) { g_wanted[p] = 0; g_now[p] = 0; g_story[p] = 0; }
+    g_afterLoad = true;
+}
+
+void UpdateCity(bool coop)
+{
+    if (!g_base || !GetCurrentPlayer()) { g_ready = false; return; }
+    FindHashes();
+    // Missions count on the places they know, so the city is put back when one starts.
+    const bool mission = ((IsMissionFn)(g_base + MISSION_RVA))() != 0;
+    g_ready = !mission && !coop;
+    for (int p = 0; p < PART_COUNT; ++p) {
+        if (mission || coop) g_wanted[p] = 0;
+        const int want = g_wanted[p];
+        if (want != g_now[p]) Apply(p, want);
+    }
+    LogZones();
+}

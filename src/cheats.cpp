@@ -7,6 +7,7 @@
 #include <string.h>
 #include "MinHook.h"
 #include "cheats.h"
+#include "city.h"
 #include "protect.h"
 #include "suits.h"
 #include "vehicles.h"
@@ -562,6 +563,7 @@ static void __cdecl ResetDetour()
     Log("cheat reset by the game");
     SuitsAfterLoad();
     ForgetMission();
+    CityAfterLoad();
     TableCheatsOff(g_hookBase);
     g_originalReset();
 }

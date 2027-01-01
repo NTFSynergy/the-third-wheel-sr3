@@ -6,6 +6,7 @@
 #include "armory.h"
 #include "bridge.h"
 #include "cheats.h"
+#include "city.h"
 #include "crime_hook.h"
 #include "protect.h"
 #include "homies.h"
@@ -62,11 +63,11 @@ static Feature Needs(Command c)
     case Command::FreezeTimersOn: case Command::FreezeTimersOff: return Feature::Timers;
     case Command::ProtectAlliesOn: case Command::ProtectAlliesOff: return Feature::Allies;
     case Command::World: case Command::StepTimeStage: case Command::NeverHated: return Feature::World;
-    case Command::Vehicle: return Feature::Driving;
+    case Command::Vehicle: case Command::FlipVehicle: return Feature::Driving;
     case Command::Weapon: return Feature::FireRate;
     case Command::RefillAmmo: case Command::GiveWeapon: return Feature::Armory;
     case Command::DualWield: return Feature::DualWield;
-    case Command::Nitrous: case Command::NoRagdoll: case Command::CollectibleFinder: case Command::GoToCollectible:
+    case Command::Nitrous: case Command::NoRagdoll: case Command::CollectibleFinder: case Command::NoRegeneration: case Command::GoToCollectible:
     case Command::RespectGain: case Command::RespectLevel: case Command::GetAllUpgrades:
     case Command::ResetAllUpgrades: case Command::TakeOverDistrict: case Command::TakeOverCity: return Feature::Upgrades;
     case Command::GiveVehicle: return Feature::ExtraVehicles;
@@ -102,6 +103,7 @@ static void Execute(const Request& r, unsigned char* base)
     case Command::SuperPowered: SetSuperPowered(r.i != 0); break;
     case Command::World:        SetWorld((WorldSetting)r.i, r.f); break;
     case Command::Vehicle:      SetVehicle((VehicleSetting)r.i, r.f); break;
+    case Command::FlipVehicle:  FlipVehicle(); break;
     case Command::Weapon:       SetWeapon((WeaponSetting)r.i, r.f); break;
     case Command::SetNotoriety: SetNotorietyLevel((unsigned)r.i, r.f); break;
     case Command::CheatFlagOn:  SetCheatFlag(base, (unsigned)r.i, true); break;
@@ -117,6 +119,7 @@ static void Execute(const Request& r, unsigned char* base)
     case Command::DualWield:    SetDualWield(r.i); break;
     case Command::Nitrous:      SetUpgrade(UpgradeSetting::Nitrous, (Bought)r.i); break;
     case Command::NoRagdoll:    SetUpgrade(UpgradeSetting::NoRagdoll, (Bought)r.i); break;
+    case Command::NoRegeneration: SetNoRegeneration(r.i != 0); break;
     case Command::CollectibleFinder: SetCollectibleFinder(r.i != 0); break;
     case Command::NeverHated: NeverHated(r.i != 0); break;
     case Command::GoToCollectible:   GoToCollectible(r.i); break;
@@ -206,6 +209,8 @@ void RunTickBridge(unsigned char* exeBase)
     if (Works(Feature::ExtraVehicles)) UpdateShowroom(exeBase);
     g_tickStep = "world";
     if (Works(Feature::World)) UpdateWorld(exeBase);
+    g_tickStep = "city";
+    if (Works(Feature::City)) UpdateCity(coop);
     g_tickStep = "vehicle";
     if (Works(Feature::Driving)) UpdateVehicle(coop);
     g_tickStep = "weapon";

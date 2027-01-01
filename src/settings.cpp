@@ -20,6 +20,7 @@ static const Switch SWITCHES[] = {
     { "protect_allies",    &Settings::protectAllies },
     { "no_overheating",    &Settings::noOverheating },
     { "collectible_finder", &Settings::finder },
+    { "no_health_regeneration", &Settings::noRegen },
     { "never_hated",       &Settings::neverHated },
     { "bulletproof_glass", &Settings::bulletproofGlass },
     { "no_flipping",       &Settings::noFlipping },

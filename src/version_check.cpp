@@ -19,7 +19,7 @@ enum : unsigned { // what stops working when the instruction is another one
     UPGRADES = 1u << (int)Feature::Upgrades, TELEPORT = 1u << (int)Feature::Teleport,
     HOMIES = 1u << (int)Feature::Homies,
     VOICE = 1u << (int)Feature::Voice, SUITS = 1u << (int)Feature::Suits,
-    BODY = 1u << (int)Feature::Body,
+    BODY = 1u << (int)Feature::Body, CITY = 1u << (int)Feature::City,
 };
 static const unsigned char CALL = 0xE8; // relative
 static const unsigned char PUSH = 0x68, LOAD_AL = 0xA0, LOAD_EAX = 0xA1, STORE_AL = 0xA2,
@@ -72,7 +72,7 @@ static const Probe PROBES[] = {
     { 0x006F8A44, CALL, 0x008491C0, CORE }, // game texts
     { 0x006FA3EC, CALL, 0x006FA150, SPAWNING }, // vehicle cheat, last step
     { 0x00608706, CALL, 0x004DBC90, SPAWNING | DRIVING | TELEPORT }, // find vehicle
-    { 0x0063F320, CALL, 0x00A866A0, SPAWNING | TELEPORT }, // move vehicle
+    { 0x0063F320, CALL, 0x00A866A0, SPAWNING | TELEPORT | DRIVING }, // move vehicle
     { 0x00A9A8D9, CALL, 0x00A8EF20, DRIVING }, // damage a part of a vehicle
     { 0x008AB5B9, CALL, 0x00A8BF00, DRIVING }, // break a window
     { 0x009B925C, CALL, 0x004A0660, FIRE_RATE }, // playing an action, asked before a shot
@@ -142,7 +142,7 @@ static const Probe PROBES[] = {
     { 0x00820350, LOAD_EAX, 0x056E2F08, SUITS }, // number of pieces of clothing
     { 0x009E1537, CALL, 0x009DDB90, BODY }, // what a new player is made from
     { 0x009E2B4C, CALL, 0x00BB75D0, BODY }, // change the player's body: is the model loaded
-    { 0x009E2C17, CALL, 0x00DA2A90, BODY }, // hash of a name
+    { 0x009E2C17, CALL, 0x00DA2A90, BODY | CITY }, // hash of a name
     { 0x009E2C41, CALL, 0x0073E450, BODY }, // the new body
     { 0x009E2E8F, CALL, 0x0073E380, BODY }, // give the own one back
     { 0x009507E7, CALL, 0x009B2220, BODY }, // bones for aiming
@@ -173,8 +173,13 @@ static const Probe PROBES[] = {
     { 0x009E3272, CALL, 0x00BBA400, BODY }, // request a model
     { 0x009E324E, CALL, 0x00BBA530, BODY }, // release it
     { 0x005198DA, CALL, 0x009B85A0, BODY }, // is he in a vehicle
+    { 0x00A42713, CALL, 0x00849920, CITY }, // swap a zone in
+    { 0x00A4271F, CALL, 0x00849950, CITY }, // and out
+    { 0x00849720, LOAD_EAX, 0x05835208, CITY }, // number of those that are in
+    { 0x0070163E, CALL, 0x006CDB60, CITY }, // is a mission running
     { 0x005FE1F4, CALL, 0x005FD3A0, DUAL_WIELD }, // weapon in hand
     { 0x0071A5F0, LOAD_EAX, 0x04929CD4, UPGRADES }, // the entry of nitrous
+    { 0x00A4055C, CALL, 0x0094C240, UPGRADES }, // no health regeneration
     { 0x009DCF48, LOAD_AL, 0x05A423BB, UPGRADES }, // no ragdoll
     { 0x005E8A25, SET_ECX, 0x048A74B0, UPGRADES }, // number of collectibles of a kind
     { 0x007EA141, SET_ESI, 0x056BDBD8, TIMERS }, // timers on the screen
@@ -230,7 +235,7 @@ void TurnOff(Feature f, const char* why)
 {
     static const char* const NAMES[] = { "the basics", "notoriety", "freeze timers", "protect allies", "world settings",
         "spawning vehicles", "driving", "fire rate and overheating", "weapon list and ammo", "dual wield",
-        "vehicles without a cheat", "upgrades, respect and collectibles", "teleport", "homies", "voice", "full suits", "play as" };
+        "vehicles without a cheat", "upgrades, respect and collectibles", "teleport", "homies", "voice", "full suits", "play as", "city" };
     static_assert(sizeof(NAMES) / sizeof(NAMES[0]) == (int)Feature::Count, "one name per feature");
     if (f >= Feature::Count) return;
     const unsigned bit = 1u << (int)f;

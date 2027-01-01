@@ -11,6 +11,7 @@
 #include "armory.h"
 #include "bridge.h"
 #include "cheats.h"
+#include "city.h"
 #include "menu.h"
 #include "menu_font.h"
 #include "pad.h"
@@ -83,9 +84,9 @@ static bool Pressed(int key, bool focused, bool repeat = false)
 
 // ---- List of rows. One section is drawn per frame. ----
 
-enum Section { PLAYER, WEAPONS, VEHICLES, HOMIES, WORLD, TELEPORT, NOTORIETY, SECTIONS };
+enum Section { PLAYER, WEAPONS, VEHICLES, HOMIES, WORLD, CITY, TELEPORT, NOTORIETY, SECTIONS };
 static const char* const SECTION_NAMES[SECTIONS] = {
-    "Player", "Weapons", "Vehicles", "Homies", "World", "Teleport", "Notoriety"
+    "Player", "Weapons", "Vehicles", "Homies", "World", "City", "Teleport", "Notoriety"
 };
 
 struct Action { int step; bool use; };
@@ -262,6 +263,7 @@ static struct {
     bool cool = false; // weapons
     int  dual = 0, nitrous = 0, ragdoll = 0; // Bought
     bool finder = false;
+    bool noRegen = false;
     int  neverHated = 0;
     int  gain = 0;                // index in GAINS
     int  rate = 0;                // index in RATE; not remembered
@@ -303,6 +305,7 @@ static Settings Current()
     s.nitrous = M.nitrous;
     s.noRagdoll = M.ragdoll;
     s.finder = M.finder;
+    s.noRegen = M.noRegen;
     s.neverHated = M.neverHated != 0;
     s.respectGain = GAINS[M.gain];
     s.bulletproofGlass = M.glass;
@@ -338,6 +341,7 @@ void StartMenu()
     if (s.nitrous) { M.nitrous = s.nitrous; PostCommand(Command::Nitrous, M.nitrous); }
     if (s.noRagdoll) { M.ragdoll = s.noRagdoll; PostCommand(Command::NoRagdoll, M.ragdoll); }
     if (s.neverHated) { M.neverHated = 1; PostCommand(Command::NeverHated, 1); }
+    if (s.noRegen) { M.noRegen = true; PostCommand(Command::NoRegeneration, 1); }
     if (s.finder) { M.finder = true; PostCommand(Command::CollectibleFinder, 1); }
     for (int i = 1; i < 6; ++i)
         if (s.respectGain == GAINS[i]) { M.gain = i; PostCommand(Command::RespectGain, 0, GAINS[i]); }
@@ -513,6 +517,13 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
     }
     FlagToggle("Pratfalls", FLAG_PRATFALLS, "Click with fists out to fall over");
     if (Push("Refill health", "Refill")) PostCommand(Command::RefillHealth);
+    {
+        const Need need(Feature::Upgrades);
+        if (Toggle("No health regeneration", M.noRegen, "Your health does not come back by itself")) {
+            M.noRegen = !M.noRegen;
+            PostCommand(Command::NoRegeneration, M.noRegen);
+        }
+    }
     Multiplier("Damage taken", Command::DamageTaken, M.taken, 10);
     Multiplier("Damage dealt", Command::DamageDealt, M.dealt, 20);
     std::vector<int> sizes;
@@ -635,6 +646,7 @@ static void DrawVehicles(const std::vector<GameCheat>& cheats)
         const Need need(Feature::Driving);
         CarToggle("Bulletproof glass", M.glass, VehicleSetting::BulletproofGlass, HELP);
         CarToggle("No flat tyres", M.tyres, VehicleSetting::StrongTyres, "One that is flat already gets the vehicle repaired");
+        if (Push("Back on its wheels", "Flip", "The vehicle you are in, or were in last")) PostCommand(Command::FlipVehicle);
         CarToggle("Resist flipping", M.noFlip, VehicleSetting::NoFlipping, HELP);
         static const char* const POWER_NAMES[] = { "Normal", "x1.5", "x2", "x3", "x5" };
         static const float POWER[] = { 1.0f, 1.5f, 2.0f, 3.0f, 5.0f };
@@ -761,6 +773,20 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
         }
     }
     CheatRows(cheats, WORLD);
+}
+
+static void DrawCity()
+{
+    {
+        const Need need(Feature::City);
+        const bool ready = CityReady() || !Works(Feature::City);
+        for (int i = 0; i < CityPartCount(); ++i) {
+            const CityPart& part = GetCityPart(i);
+            int choice = ReadCityPart(i);
+            if (!ready) Row(part.name, Kind::Push, "Mission", false, "Not during a mission");
+            else if (Choice(part.name, choice, part.choices, part.count, part.help)) RequestCityPart(i, choice);
+        }
+    }
     const Need need(Feature::Upgrades);
     // No "Sure?" here: the game opens its map, and asks there once a district is chosen.
     if (Push("Take over a district", "Map", "Pick it on the map. The game asks, then it is for good")) {
@@ -1096,6 +1122,7 @@ void DrawMenu(bool focused, const MenuArt& art)
     case VEHICLES:  DrawVehicles(cheats); break;
     case HOMIES:    DrawHomies(); break;
     case WORLD:     DrawWorld(cheats); break;
+    case CITY:      DrawCity(); break;
     case TELEPORT:  DrawTeleport(); break;
     case NOTORIETY: DrawNotoriety(); break;
     }

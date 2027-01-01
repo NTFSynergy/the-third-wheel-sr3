@@ -38,6 +38,8 @@ static const unsigned char BETTER[] = {
 static const unsigned NITROUS_RVA      = 0x04929CD4 - BASE; // its entry
 static const unsigned SET_NITROUS_RVA  = 0x00AB5DC0 - BASE; // cdecl(vehicle, on)
 static const unsigned RAGDOLL_RVA      = 0x05A423BB - BASE; // 1 = explosions do not throw the player around
+static const unsigned NO_REGEN_RVA = 0x0094C240 - BASE; // thiscall(human, byte), as Lua character_dont_regenerate
+static const unsigned P_FORCE_FLAGS = 0x1C98, BIT_NO_REGEN = 0x02; // in the player
 static const unsigned P_FINDER = 0x1D99, BIT_FINDER = 0x04; // in the player
 
 static const unsigned ADD_RESPECT_RVA  = 0x009E1960 - BASE; // cdecl(player, points, why)
@@ -165,6 +167,7 @@ void TakeOverCity()     { TakeOver(CITY, "city"); }
 
 static Bought g_set[(int)UpgradeSetting::Count] = {};
 static bool   g_restore[(int)UpgradeSetting::Count] = {}; // back to as bought
+static bool   g_noRegen = false, g_noRegenOurs = false;
 static bool   g_finder = false, g_finderOff = false;
 
 void SetUpgrade(UpgradeSetting which, Bought value)
@@ -175,6 +178,22 @@ void SetUpgrade(UpgradeSetting which, Bought value)
     g_set[(int)which] = value;
     g_restore[(int)which] = value == Bought::AsBought;
     Log("%s: %s", NAMES[(int)which], VALUES[(int)value]);
+}
+
+void SetNoRegeneration(bool on)
+{
+    g_noRegen = on;
+    Log("no health regeneration: %s", on ? "on" : "off");
+}
+
+// Missions use the same switch, so only what we set is undone.
+static void HoldRegeneration(unsigned char* player, bool coop)
+{
+    const bool want = g_noRegen && !coop;
+    const bool is = (At<unsigned>(player, P_FORCE_FLAGS) & BIT_NO_REGEN) != 0;
+    if (want == is || (!want && !g_noRegenOurs)) { if (!is) g_noRegenOurs = false; return; }
+    ((void (__thiscall*)(void*, unsigned char))(g_base + NO_REGEN_RVA))(player, want);
+    g_noRegenOurs = want;
 }
 
 void SetCollectibleFinder(bool on)
@@ -380,6 +399,7 @@ void UpdateUpgrades(bool coop)
     g_suspended = coop;
     if (!g_base || !player) return;
     ApplySwitches(player, coop);
+    HoldRegeneration(player, coop);
     static ULONGLONG last = 0;
     if (GetTickCount64() - last < 500) return;
     last = GetTickCount64();

@@ -21,6 +21,7 @@ void StartUpgradeHook(unsigned char* exeBase); // after MH_Initialize()
 void UpdateUpgrades(bool coop);                       // every tick
 void SetUpgrade(UpgradeSetting which, Bought value);
 void SetCollectibleFinder(bool on);
+void SetNoRegeneration(bool on);
 void SetRespectGain(float factor);
 void SetRespectLevel(int level);                      // from 1
 void GetAllUpgrades();

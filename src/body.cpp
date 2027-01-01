@@ -97,14 +97,15 @@ struct ExtraPlace { int c0; float chance; int count; Extra* list; };
 static_assert(sizeof(Extra) == 0x2C && sizeof(ExtraPlace) == 0x10, "as in the game");
 static const unsigned NONE = 0xFFFFFFFF;
 
-static const struct { const char* shown; const char* name; bool woman; } BODIES[] = {
+// heels: sounds like it. Their models have no heels the game knows of.
+static const struct { const char* shown; const char* name; bool woman; bool heels; } BODIES[] = {
     { "Your own", nullptr },
-    { "Shaundi", "npc_Shaundi", true }, { "Pierce", "npc_Pierce" }, { "Kinzie", "npc_Kinzie", true }, { "Gat", "npc_Gat" },
-    { "Zimos", "npc_Zimos" }, { "Angel", "npc_Angel" }, { "Viola", "npc_Viola_saints", true },
+    { "Shaundi", "npc_Shaundi", true, true }, { "Pierce", "npc_Pierce" }, { "Kinzie", "npc_Kinzie", true, true }, { "Gat", "npc_Gat" },
+    { "Zimos", "npc_Zimos" }, { "Angel", "npc_Angel" }, { "Viola", "npc_Viola_saints", true, true },
     { "Josh Birk", "npc_Josh" }, { "Killbane", "npc_Killbane" }, { "Matt Miller", "npc_Matt_Miller" },
     { "Phillipe", "npc_Phillipe_Loren" }, { "Cyrus", "npc_Cyrus_Temple" }, { "Kia", "npc_Kia", true },
     { "Mayor Reynolds", "npc_Mayor_Reynolds" }, { "Jane", "npc_jane_valderrama", true }, { "Professor Genki", "npc_ped_genki" },
-    { "CheapyD", "npc_CheapyD" }, { "Tammy", "npc_tami", true }, { "Zombie Gat", "npc_Gat_zombie" },
+    { "CheapyD", "npc_CheapyD" }, { "Tammy", "npc_tami", true, true }, { "Zombie Gat", "npc_Gat_zombie" },
 };
 // Not in the list: Oleg, as a brute he has other animations and cannot shoot.
 static const int COUNT = sizeof(BODIES) / sizeof(BODIES[0]);
@@ -625,7 +626,7 @@ static void __cdecl SoundDetour()
     FindHeelSound();
     float height, degrees;
     HeelsOfModel(body, height, degrees);
-    Call<void>(SWITCH_RVA, SHOE_TYPE, degrees >= HIGH_HEEL ? g_heelSound : SNEAKER, emitter);
+    Call<void>(SWITCH_RVA, SHOE_TYPE, BODIES[g_current].heels || degrees >= HIGH_HEEL ? g_heelSound : SNEAKER, emitter);
     Call<void>(SWITCH_RVA, CLOTHING, 0u, emitter);
 }
 

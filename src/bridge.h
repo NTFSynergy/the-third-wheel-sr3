@@ -10,6 +10,7 @@ enum class Command {
     SuperPowered,   // i = 0 or 1
     World,          // i = WorldSetting, f = factor
     Vehicle,        // i = VehicleSetting, f = value
+    FlipVehicle,
     Weapon,         // i = WeaponSetting, f = value
     SetNotoriety,   // i = slot 0-3, f = level 0-5
     CheatFlagOn, CheatFlagOff,   // i = CheatFlag
@@ -22,6 +23,7 @@ enum class Command {
     DualWield,      // i = Bought
     Nitrous, NoRagdoll,            // i = Bought
     CollectibleFinder,             // i = 0 or 1
+    NoRegeneration,                // i = 0 or 1
     NeverHated,                    // i = 0 or 1
     GoToCollectible,               // i = kind, 0 = any
     RespectGain,                   // f = factor
