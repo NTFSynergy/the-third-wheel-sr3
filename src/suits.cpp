@@ -53,6 +53,8 @@ static ULONGLONG g_since = 0;
 
 static std::recursive_mutex g_ownLock; // guards these, the game saves on another thread perhaps
 static int           g_worn = 0;       // 0 = his own clothes
+static bool          g_bare = false, g_undress = false; // nothing on, or about to be
+static bool          g_kept = false; // made again while bare: g_own is given back if he comes without clothes
 static void*         g_customization = nullptr;
 static Piece         g_own[ROOM];
 static int           g_ownCount = 0;
@@ -80,15 +82,28 @@ static void* InSuitSlot(void* customization) // the item, null without a suit
 
 static bool StillOn(void* customization) { return g_worn && InSuitSlot(customization) == ItemAt(g_items[g_worn]); }
 
+void Undress() { std::lock_guard<std::recursive_mutex> guard(g_ownLock); g_undress = true; }
+
+void SuitsNewPlayer()
+{
+    std::lock_guard<std::recursive_mutex> guard(g_ownLock);
+    g_kept = g_ownCount > 0 && (g_bare || g_kept);
+    g_bare = g_undress = false;
+}
+
 // ---- The save ----
 
 // The game asks this for the save and for checkpoints. They get his own clothes, not the suit.
 static void __cdecl RememberDetour(Piece* list, int* number, int room, void* customization, unsigned char* dlc)
 {
     std::lock_guard<std::recursive_mutex> guard(g_ownLock);
-    if (!g_worn || customization != g_customization || g_ownCount > room || !StillOn(customization)) {
+    if (g_ownCount > room || !g_ownCount || !(g_kept || (customization == g_customization && (g_bare || StillOn(customization))))) {
         g_originalRemember(list, number, room, customization, dlc);
         return;
+    }
+    if (g_kept) {
+        g_originalRemember(list, number, room, customization, dlc);
+        if (*number) return;
     }
     memset(list, 0, room * sizeof(Piece));
     memcpy(list, g_own, g_ownCount * sizeof(Piece));
@@ -259,8 +274,56 @@ static void Gone(void* customization)
     Forget("off, other clothes were put on");
 }
 
+// Nothing on, for the body of somebody else. True while that is so.
+static bool Bare(void* customization, ULONGLONG now)
+{
+    static int count = -1, again = 0;
+    static ULONGLONG same = 0, last = 0;
+    Piece worn[ROOM];
+    static ULONGLONG naked = 0;
+    if (g_kept) {
+        if (Remember(customization, worn, nullptr)) { g_kept = false; naked = 0; }
+        else if (!naked) { naked = now; return true; }
+        else if (now - naked < 5000) return true;
+        else {
+            Log("clothes: he came back without any, %d pieces given back", g_ownCount);
+            Call<void>(RESTORE_RVA, customization, (void*)g_own, g_ownCount, 0);
+            naked = now;
+            return true;
+        }
+    }
+    if (g_undress) { // his clothes come after him, so wait until nothing changes any more
+        const int wearing = Remember(customization, worn, nullptr);
+        if (wearing != count) { count = wearing; same = now; }
+        if (!wearing || now - same < 2000 || Call<bool>(BUSY_RVA, customization, -1)) return true;
+        memset(g_ownDlc, 0, sizeof(g_ownDlc));
+        g_ownCount = Remember(customization, g_own, g_ownDlc);
+        g_customization = customization;
+        g_undress = false;
+        g_bare = true;
+        g_worn = g_wanted = g_shown = 0;
+        g_waiting = false;
+        again = 0;
+        last = now;
+        count = -1;
+        Log("clothes: off for the other body, %d pieces remembered", g_ownCount);
+        Call<void>(RESTORE_RVA, customization, (void*)g_own, 0, 0);
+        return true;
+    }
+    if (!g_bare) return false;
+    if (now - last < 500 || again >= 5) return true;
+    last = now;
+    const int wearing = Remember(customization, worn, nullptr);
+    if (!wearing) return true;
+    Log("clothes: the game put %d pieces on, off again", wearing);
+    Call<void>(RESTORE_RVA, customization, (void*)g_own, 0, 0);
+    ++again;
+    return true;
+}
+
 void WearSuit(int index)
 {
+    if (g_bare || g_undress) { Log("suit: not with the body of somebody else"); return; }
     if (index < 0 || index >= (int)g_suits.size() || !g_suits[index].usable) return;
     g_wanted = g_shown = index;
     g_waiting = true;
@@ -277,6 +340,7 @@ void UpdateSuits(bool coop)
 
     std::lock_guard<std::recursive_mutex> guard(g_ownLock);
     const ULONGLONG now = GetTickCount64();
+    if (Bare(customization, now)) return;
     static ULONGLONG last = 0;
     if (g_worn && now - last >= 500) {
         last = now;

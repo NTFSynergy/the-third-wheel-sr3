@@ -22,6 +22,7 @@ struct Party {
 static const int MOST_FOLLOWERS = 5; // a party in this game has room for six, the player included
 
 // Any thread.
+void* DefinitionOf(const char* person); // from character.xtbl, null if there is no such person
 std::vector<Homie> ReadHomies();
 std::vector<std::string> ReadPeople(); // from character.xtbl, empty name: cannot be created
 Party ReadParty();

@@ -82,6 +82,15 @@ static unsigned char* PersonAt(int i)
     return At<unsigned char*>(g_base, PEOPLE_IN_CODE_RVA) + i * C_SIZE;
 }
 
+void* DefinitionOf(const char* name)
+{
+    for (int i = 0; g_base && PersonAt(i); ++i) {
+        const char* known = At<const char*>(PersonAt(i), C_NAME);
+        if (known && _stricmp(known, name) == 0) return At<void*>(PersonAt(i), C_DEFINITION);
+    }
+    return nullptr;
+}
+
 // The game reads both without checking.
 static bool Complete(unsigned char* person)
 {

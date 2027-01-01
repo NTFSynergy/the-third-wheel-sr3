@@ -9,6 +9,7 @@
 #include "crime_hook.h"
 #include "protect.h"
 #include "homies.h"
+#include "body.h"
 #include "suits.h"
 #include "voice.h"
 #include "showroom.h"
@@ -72,6 +73,7 @@ static Feature Needs(Command c)
     case Command::FollowerLimit: return Feature::Homies;
     case Command::Voice: return Feature::Voice;
     case Command::Suit: return Feature::Suits;
+    case Command::Body: return Feature::Body;
     default: return Feature::Core;
     }
 }
@@ -130,6 +132,7 @@ static void Execute(const Request& r, unsigned char* base)
     case Command::FollowerLimit: SetFollowerLimit(r.i); break;
     case Command::Voice:         SetVoice(r.i); break;
     case Command::Suit:          WearSuit(r.i); break;
+    case Command::Body:          ChooseBody(r.i); break;
     case Command::AddCash:      AddCash(r.i); break;
     case Command::StepTimeStage: StepTimeStage(base, r.i); break;
     case Command::GameCheatOn:  SetGameCheat(base, r.i, true, r.f); break;
@@ -209,6 +212,8 @@ void RunTickBridge(unsigned char* exeBase)
     if (Works(Feature::Homies)) UpdateHomies(coop);
     g_tickStep = "voice";
     if (Works(Feature::Voice)) UpdateVoice(coop);
+    g_tickStep = "body";
+    if (Works(Feature::Body) && Works(Feature::Suits)) UpdateBody(coop);
     g_tickStep = "suit";
     if (Works(Feature::Suits)) UpdateSuits(coop);
     g_tickStep = "teleport";

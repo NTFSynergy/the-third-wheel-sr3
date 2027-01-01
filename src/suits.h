@@ -18,6 +18,8 @@ int CurrentSuit();
 
 void StartSuits(unsigned char* exeBase);
 void SuitsAfterLoad(); // the game is loading, his clothes come from the save
+void SuitsNewPlayer(); // he is being made again
+void Undress();        // take everything off until the next load. The save still gets his clothes
 
 // Tick thread.
 void WearSuit(int index);

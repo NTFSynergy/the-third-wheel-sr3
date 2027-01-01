@@ -19,9 +19,10 @@ enum : unsigned { // what stops working when the instruction is another one
     UPGRADES = 1u << (int)Feature::Upgrades, TELEPORT = 1u << (int)Feature::Teleport,
     HOMIES = 1u << (int)Feature::Homies,
     VOICE = 1u << (int)Feature::Voice, SUITS = 1u << (int)Feature::Suits,
+    BODY = 1u << (int)Feature::Body,
 };
 static const unsigned char CALL = 0xE8; // relative
-static const unsigned char PUSH = 0x68, LOAD_AL = 0xA0, LOAD_EAX = 0xA1, STORE_AL = 0xA2,
+static const unsigned char PUSH = 0x68, LOAD_AL = 0xA0, LOAD_EAX = 0xA1, STORE_AL = 0xA2, STORE_EAX = 0xA3,
                            SET_EAX = 0xB8, FLOAT_1 = 0x0D, // xmm1
                            SET_ECX = 0xB9, SET_ESI = 0xBE, SET_EDI = 0xBF;
 static const Probe PROBES[] = {
@@ -134,6 +135,10 @@ static const Probe PROBES[] = {
     { 0x00B97EE5, CALL, 0x00821A30, SUITS }, // the worn clothes for the save
     { 0x00822311, CALL, 0x009EFF90, SUITS }, // clothes still loading
     { 0x00820350, LOAD_EAX, 0x056E2F08, SUITS }, // number of pieces of clothing
+    { 0x009E1537, CALL, 0x009DDB90, BODY }, // what a new player is made from
+    { 0x009DBCBC, CALL, 0x00DB4150, BODY }, // load a model and wait
+    { 0x009DBCD5, CALL, 0x00753330, BODY }, // its mesh
+    { 0x009D975A, STORE_EAX, 0x05A42388, BODY }, // the player's entry in the list of people
     { 0x005FE1F4, CALL, 0x005FD3A0, DUAL_WIELD }, // weapon in hand
     { 0x0071A5F0, LOAD_EAX, 0x04929CD4, UPGRADES }, // the entry of nitrous
     { 0x009DCF48, LOAD_AL, 0x05A423BB, UPGRADES }, // no ragdoll
@@ -191,7 +196,7 @@ void TurnOff(Feature f, const char* why)
 {
     static const char* const NAMES[] = { "the basics", "notoriety", "freeze timers", "protect allies", "world settings",
         "spawning vehicles", "driving", "fire rate and overheating", "weapon list and ammo", "dual wield",
-        "vehicles without a cheat", "upgrades, respect and collectibles", "teleport", "homies", "voice", "full suits" };
+        "vehicles without a cheat", "upgrades, respect and collectibles", "teleport", "homies", "voice", "full suits", "play as" };
     static_assert(sizeof(NAMES) / sizeof(NAMES[0]) == (int)Feature::Count, "one name per feature");
     if (f >= Feature::Count) return;
     const unsigned bit = 1u << (int)f;

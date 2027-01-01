@@ -16,6 +16,7 @@
 #include "pad.h"
 #include "settings.h"
 #include "homies.h"
+#include "body.h"
 #include "suits.h"
 #include "voice.h"
 #include "showroom.h"
@@ -480,7 +481,7 @@ static void DrawSuits()
 {
     const Need need(Feature::Suits);
     const std::vector<Suit> suits = ReadSuits();
-    if (suits.size() < 2) return;
+    if (suits.size() < 2 || CurrentBody()) return;
     static int suit = 0;
     static double chosen = -1.0;
     if (ImGui::GetTime() - chosen > 0.5) suit = CurrentSuit(); // the game can take it off
@@ -525,6 +526,20 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
         }
     }
     DrawSuits();
+    {
+        const Need need(Feature::Body);
+        static int body = 0;
+        static double chosen = -1.0;
+        if (ImGui::GetTime() - chosen > 0.5) body = ChosenBody();
+        std::vector<const char*> names;
+        for (int i = 0; i < BodyCount(); ++i) names.push_back(BodyName(i));
+        const bool waits = ChosenBody() != CurrentBody();
+        if (Choice("Play as", body, names.data(), (int)names.size(),
+                   waits ? "Load a save now to change" : "Experimental, may crash: use a separate save. Changes when you load")) {
+            chosen = ImGui::GetTime();
+            PostCommand(Command::Body, body);
+        }
+    }
     static const int CASH[] = { 10000, 100000, 1000000 };
     static const char* const CASH_NAMES[] = { "Cash $10,000", "Cash $100,000", "Cash $1,000,000" };
     for (int i = 0; i < 3; ++i)

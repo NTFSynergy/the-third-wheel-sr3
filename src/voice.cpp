@@ -53,21 +53,19 @@ const char* VoiceName(int index) { return index >= 0 && index < COUNT ? VOICES[i
 
 // ---- Lines ----
 
-// The game asks for the player's lines by names of their own, "voc_pain_pc" instead of
-// "voc_pain". Only the player's own voices have those, so another voice stayed silent.
+// Names of lines, for the log. The player's have "_pc" at the end; for another voice the
+// game takes the one without by itself.
 static const char* const LINES[] = {
     "voc_pain", "voc_death", "voc_fall", "voc_fire", "voc_grunt", "voc_cheer", "voc_laugh", "voc_panic", "voc_thrown",
-    "voc_startled", "voc_scream", "voc_effort", "voc_cry", "voc_choke", "voc_drown", "voc_stun", "voc_taunt",
-    "voc_compliment", "voc_insult", "skydive_pain", "skydive_death", "skydive_fall",
-    "taunt", "taunt_positive", "taunt_negative", "taunt_male", "taunt_female", "taunt_gang", "taunt_enemy", "taunt_cop",
-    "taunt_ped", "taunt_generic", "taunt_combat", "taunt_group", "taunt_solo", "gang_taunt", "player_taunt", "ped_taunt",
-    "combat_taunt", "deadly_taunt", "threat_taunt", "misc_taunt", "talk_taunt",
-    "compliment", "compliment_male", "compliment_female", "compliment_ped", "compliment_generic", "player_compliment",
-    "ped_compliment", "misc_compliment", "talk_compliment", "insult", "insult_male", "insult_female", "player_insult",
-    "greet", "greet_male", "greet_female", "greet_player", "greeting", "threat", "flirt", "praise", "brag", "cheer", "laugh",
-    "observe_male", "observe_female", "observe_player", "observe_vehicle", "observe_weapon",
-    "threat_alert_solo_attack", "threat_alert_group_attack", "threat_damage_received", "combat_attack", "combat_reload",
-    "threat_reload", "combat_kill", "kill_enemy", "follow_recruit", "follow_dismiss", "recruit", "dismiss", "hostage_take",
+    "voc_startled", "voc_cough", "voc_vomit", "voc_nut_shot", "voc_struggling", "voc_zombie",
+    "skydive_pain", "skydive_death", "skydive_fall", "observe_female",
+    "threat_alert_solo_attack", "threat_alert_group_attack", "threat_damage_received",
+};
+// Taunts and compliments only exist for the player's own voices. These come closest; the
+// first one that the voice has is used.
+static const struct { unsigned line; const char* instead[5]; } SUBSTITUTES[] = {
+    { 0xD6013FA2, { "threat_alert_solo_attack", "threat_alert_group_attack", "threat_damage_received", "voc_cheer", "voc_laugh" } },
+    { 0x7BCD82FD, { "voc_laugh", "voc_cheer", "observe_female", "voc_startled", "voc_pain" } },
 };
 
 static unsigned Hash(const char* name, const char* end = "") // FNV-1 of the small letters, as in the game
@@ -87,11 +85,12 @@ static std::set<unsigned> g_missing; // asked for, of the current voice
 
 static bool Has(unsigned voice, unsigned line) { return (g_originalHas(voice, line) & 0xFF) != 0; }
 
-// The same line by its usual name, 0 if the voice does not have that either.
-static unsigned Instead(unsigned voice, unsigned line)
+static unsigned Instead(unsigned voice, unsigned line) // 0 if there is nothing
 {
-    for (const char* name : LINES)
-        if (Hash(name, "_pc") == line) return Has(voice, Hash(name)) ? Hash(name) : 0;
+    for (const auto& s : SUBSTITUTES)
+        if (s.line == line)
+            for (const char* name : s.instead)
+                if (Has(voice, Hash(name))) return Hash(name);
     return 0;
 }
 
@@ -111,7 +110,11 @@ static unsigned __cdecl HasLineDetour(unsigned voice, unsigned line)
 static unsigned __cdecl PlayLineDetour(void* emitter, unsigned voice, unsigned line, void* out, int delay, int force)
 {
     if (Chosen(voice) && !Has(voice, line))
-        if (const unsigned other = Instead(voice, line)) line = other;
+        if (const unsigned other = Instead(voice, line)) {
+            static int logged = 0;
+            if (logged++ < 30) Log("voice: %08X instead of %08X", other, line);
+            line = other;
+        }
     return g_originalPlay(emitter, voice, line, out, delay, force);
 }
 
@@ -147,6 +150,8 @@ static unsigned InUse(unsigned char* player)
     return ((unsigned (__cdecl*)(int))(g_base + IN_USE_RVA))(At<int>(player, P_VOICE));
 }
 
+static ULONGLONG g_listAt = 0;
+
 static void Apply(unsigned char* player, const char* why)
 {
     void* customization = At<void*>(player, P_CUSTOMIZATION);
@@ -171,7 +176,7 @@ void SetVoice(int index)
     if (!ownLogged) { ownLogged = true; LogLines("the player", InUse(player)); }
     g_wanted = index;
     Apply(player, "chosen");
-    if (index) LogLines(VOICES[index].shown, g_given);
+    g_listAt = GetTickCount64() + 8000; // the game loads the sounds only now
     if (g_given || !index) return;
     g_wanted = 0;
     Apply(player, "back to the own one");
@@ -186,6 +191,7 @@ void UpdateVoice(bool coop)
     static ULONGLONG last = 0;
     if (GetTickCount64() - last < 1000) return;
     last = GetTickCount64();
+    if (g_listAt && last > g_listAt) { g_listAt = 0; LogLines(VOICES[g_wanted].shown, g_given); }
     if (At<unsigned>(player, O_HANDLE) != g_player[0] || At<unsigned>(player, O_HANDLE + 4) != g_player[1])
         Apply(player, "new player");
     else if (InUse(player) != g_given)
