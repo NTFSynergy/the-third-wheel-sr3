@@ -122,7 +122,7 @@ static const Probe PROBES[] = {
     { 0x007E6513, CALL, 0x007E5240, HOMIES }, // blocked by a mission?
     { 0x007E681C, CALL, 0x0094A140, HOMIES }, // set team
     { 0x00A41CB3, CALL, 0x00852DF0, HOMIES | BODY }, // delete an object
-    { 0x007E72B5, CALL, 0x00848FE0, HOMIES | SUITS }, // text from its hash
+    { 0x007E72B5, CALL, 0x00848FE0, HOMIES | SUITS | CITY }, // text from its hash
     { 0x007E4AB0, LOAD_EAX, 0x056B4CD4, HOMIES }, // number of homies
     { 0x007E5430, LOAD_EAX, 0x056B4CD8, HOMIES }, // of those in the first list
     { 0x007E4F05, SET_EDI, 0x056B7700, HOMIES }, // second list
@@ -136,7 +136,7 @@ static const Probe PROBES[] = {
     { 0x0070D6B6, CALL, 0x00490990, VOICE }, // play a line
     { 0x00642011, CALL, 0x008F8730, ALLIES }, // icon over an object
     { 0x00A273BF, CALL, 0x00A272C0, ALLIES }, // human from the name in a mission
-    { 0x00605BC0, LOAD_EAX, 0x065382B4, WORLD }, // everything in the world
+    { 0x00605BC0, LOAD_EAX, 0x065382B4, WORLD | CITY }, // everything in the world
     { 0x005198FC, CALL, 0x006B7DE0, SUITS }, // is he naked
     { 0x005E4BDF, CALL, 0x00823FB0, SUITS }, // put on a piece of clothing
     { 0x005E4BE4, CALL, 0x00552B90, SUITS | BODY }, // its sound
