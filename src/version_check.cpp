@@ -182,6 +182,12 @@ static const Probe PROBES[] = {
     { 0x009E324E, CALL, 0x00BBA530, BODY }, // release it
     { 0x005198DA, CALL, 0x009B85A0, BODY }, // is he in a vehicle
     { 0x009F9CBE, CALL, 0x00BBB090, BODY }, // unload all people and vehicles
+    { 0x00A3FAF6, CALL, 0x005E4B20, BODY }, // turn into the giant of Matt's fight and back
+    { 0x005E4B91, CALL, 0x00BE2D00, BODY }, // find a person by name
+    { 0x005E4BF4, CALL, 0x00753330, BODY }, // his mesh
+    { 0x009E2A60, CALL, 0x004A81B0, BODY }, // bones by name
+    { 0x009E2CEB, CALL, 0x005FF6E0, BODY }, // take a weapon in the hand
+    { 0x005E4C44, CALL, 0x009414D0, BODY }, // stance
     { 0x00A42713, CALL, 0x00849920, CITY }, // swap a zone in
     { 0x00A4271F, CALL, 0x00849950, CITY }, // and out
     { 0x00849720, LOAD_EAX, 0x05835208, CITY }, // number of those that are in

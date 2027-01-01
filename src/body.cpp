@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "MinHook.h"
+#include "avatar.h"
 #include "body.h"
 #include "cheats.h"
 #include "homies.h"
@@ -709,6 +710,7 @@ static void __cdecl UnloadDetour(const char* why)
         GiveBack(player);
         g_afterShop = again;
     }
+    if (will && player) AvatarOffNow("the game unloads all people");
     g_originalUnload(why);
 }
 
@@ -753,7 +755,7 @@ void StartBody(unsigned char* exeBase)
 
 void ChooseBody(int index)
 {
-    if (index < 0 || index >= COUNT) return;
+    if (index < 0 || index >= COUNT || (index && (AvatarWanted() || AvatarOn()))) return;
     g_afterShop = 0;
     g_chosen = index;
     g_since = GetTickCount64();
@@ -829,6 +831,8 @@ static bool InShop()
     last = now;
     return (now & 0x010101) != 0 || Unloaded();
 }
+
+bool ShopOrScene() { return g_base && InShop(); }
 
 // The shops show him with his clothes and light him, which only works with his own body. He
 // gets it back while one is open, and while the game has unloaded all people for a cutscene.

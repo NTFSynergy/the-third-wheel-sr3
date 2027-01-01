@@ -9,6 +9,7 @@
 #include "imgui.h"
 #include "imgui_internal.h" // ShadeVertsLinearColorGradientKeepAlpha
 #include "armory.h"
+#include "avatar.h"
 #include "bridge.h"
 #include "cheats.h"
 #include "city.h"
@@ -505,8 +506,9 @@ static void DrawSuits()
     const Need need(Feature::Suits);
     const std::vector<Suit> suits = ReadSuits();
     if (suits.size() < 2) return;
-    if (CurrentBody()) { // stays in the list, so the rows below do not move
-        Row("Full suit", Kind::Push, "Hidden", false, "Not while you play as somebody. A suit that is on stays on underneath");
+    if (CurrentBody() || AvatarWanted()) { // stays in the list, so the rows below do not move
+        Row("Full suit", Kind::Push, "Hidden", false, AvatarWanted() ? "Not as Bahamut"
+            : "Not while you play as somebody. A suit that is on stays on underneath");
         return;
     }
     static int suit = 0;
@@ -569,18 +571,25 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
     DrawSuits();
     {
         const Need need(Feature::Body);
-        static int body = 0;
-        static double chosen = -1.0;
-        if (ImGui::GetTime() - chosen > 0.5) body = ChosenBody();
-        std::vector<const char*> names;
-        for (int i = 0; i < BodyCount(); ++i) names.push_back(BodyName(i));
-        const bool waits = ChosenBody() != CurrentBody();
-        if (Choice("Play as", body, names.data(), (int)names.size(),
-                   BodyWaitsForShop() ? "You are yourself in the shop or scene, and change again after it"
-                   : waits ? "Changing, get out of the vehicle if you are in one" : "Experimental, may crash: use a separate save. Yourself in clothes shops and some cutscenes, off after a load")) {
-            chosen = ImGui::GetTime();
-            PostCommand(Command::Body, body);
+        if (AvatarWanted()) Row("Play as", Kind::Push, "Hidden", false, "Not as Bahamut");
+        else {
+            static int body = 0;
+            static double chosen = -1.0;
+            if (ImGui::GetTime() - chosen > 0.5) body = ChosenBody();
+            std::vector<const char*> names;
+            for (int i = 0; i < BodyCount(); ++i) names.push_back(BodyName(i));
+            const bool waits = ChosenBody() != CurrentBody();
+            if (Choice("Play as", body, names.data(), (int)names.size(),
+                       BodyWaitsForShop() ? "You are yourself in the shop or scene, and change again after it"
+                       : waits ? "Changing, get out of the vehicle if you are in one" : "Experimental, may crash: use a separate save. Yourself in clothes shops and some cutscenes, off after a load")) {
+                chosen = ImGui::GetTime();
+                PostCommand(Command::Body, body);
+            }
         }
+        if (ChosenBody()) Row("Bahamut", Kind::Push, "Hidden", false, "Not while you play as somebody");
+        else if (Toggle("Bahamut", AvatarWanted(), AvatarWanted() && !AvatarOn() ? "Loading, get out of the vehicle if you are in one"
+                        : "Test, may crash: the giant from the fight with Matt Miller. Off after a load, in clothes shops and some cutscenes"))
+            PostCommand(Command::Avatar, !AvatarWanted());
     }
     {
         const Need need(Feature::Suits);

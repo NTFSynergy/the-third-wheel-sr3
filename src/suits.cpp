@@ -4,6 +4,7 @@
 #include <mutex>
 #include <string.h>
 #include "MinHook.h"
+#include "avatar.h"
 #include "body.h"
 #include "bridge.h"
 #include "cheats.h"
@@ -47,6 +48,7 @@ static unsigned char* g_base = nullptr;
 static std::mutex g_listLock;
 static std::vector<Suit> g_suits;         // 0 = his own clothes
 static std::vector<int>  g_items;         // index in the game's table, same order
+static std::vector<std::string> g_names;  // internal names, same order
 static std::atomic<int>  g_shown(0);      // for the menu: worn, or about to be
 static std::atomic<bool> g_loading(false);
 
@@ -189,6 +191,7 @@ static void Load()
             }
     Log("suits: %d of %d pieces of clothing", (int)suits.size() - 1, count);
     g_items = items;
+    g_names = names;
     std::lock_guard<std::mutex> guard(g_listLock);
     g_suits = suits;
 }
@@ -295,11 +298,51 @@ static void Gone(void* customization)
 
 void WearSuit(int index)
 {
-    if (CurrentBody()) { Log("suit: not with the body of somebody else"); return; }
+    if (CurrentBody() || AvatarWanted() || AvatarOn()) { Log("suit: not with another body"); return; }
     if (index < 0 || index >= (int)g_suits.size() || !g_suits[index].usable) return;
     g_wanted = g_shown = index;
     g_waiting = true;
     g_since = GetTickCount64();
+}
+
+bool KeepClothes(const char* item)
+{
+    unsigned char* player = GetCurrentPlayer();
+    void* customization = player ? At<void*>(player, P_CUSTOMIZATION) : nullptr;
+    std::lock_guard<std::recursive_mutex> guard(g_ownLock);
+    int index = 0;
+    for (size_t i = 1; i < g_names.size(); ++i) if (g_names[i] == item) index = (int)i;
+    if (!customization || !index) return false;
+    if (!g_worn) { // with a suit on they are remembered already
+        memset(g_ownDlc, 0, sizeof(g_ownDlc));
+        g_ownCount = Remember(customization, g_own, g_ownDlc);
+        if (g_ownCount <= 0) { g_ownCount = 0; return false; }
+    }
+    Log("suit %s: the game puts it on, own clothes %d pieces", item, g_ownCount);
+    g_waiting = false;
+    g_again = 0;
+    g_worn = g_wanted = g_shown = index;
+    g_customization = customization;
+    memcpy(g_player, &At<unsigned>(player, O_HANDLE), sizeof(g_player));
+    return true;
+}
+
+bool ClothesKept()
+{
+    unsigned char* player = GetCurrentPlayer();
+    void* customization = player ? At<void*>(player, P_CUSTOMIZATION) : nullptr;
+    std::lock_guard<std::recursive_mutex> guard(g_ownLock);
+    return customization && customization == g_customization && StillOn(customization);
+}
+
+void GiveClothesBack()
+{
+    unsigned char* player = GetCurrentPlayer();
+    void* customization = player ? At<void*>(player, P_CUSTOMIZATION) : nullptr;
+    std::lock_guard<std::recursive_mutex> guard(g_ownLock);
+    if (!g_worn) return;
+    if (customization && customization == g_customization) TakeOff(customization);
+    else Forget("off, another player character");
 }
 
 bool ClothesLoading(unsigned char* player)

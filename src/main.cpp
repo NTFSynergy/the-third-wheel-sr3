@@ -16,6 +16,7 @@
 #include "homies.h"
 #include "body.h"
 #include "city.h"
+#include "avatar.h"
 #include "collisions.h"
 #include "suits.h"
 #include "voice.h"
@@ -129,6 +130,7 @@ static DWORD WINAPI Init(LPVOID)
         StartSuits((unsigned char*)g_base);
         StartCity((unsigned char*)g_base);
         StartSaveGuard((unsigned char*)g_base);
+        StartAvatar((unsigned char*)g_base);
         StartBody((unsigned char*)g_base); // after StartHomies()
         StartStall((unsigned char*)g_base);
         ReadGameArt();

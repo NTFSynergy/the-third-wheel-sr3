@@ -15,5 +15,6 @@ void StartBody(unsigned char* exeBase);
 
 // Tick thread.
 void ChooseBody(int index);
+bool ShopOrScene(); // a shop that changes him is open, or the game has unloaded all people
 void UpdateBody(bool coop); // every tick, before UpdateSuits()
 void WatchDeleted(const char* why); // logs which people and vehicles go in the next seconds

@@ -4,6 +4,7 @@
 #include <mutex>
 #include <vector>
 #include "armory.h"
+#include "avatar.h"
 #include "bridge.h"
 #include "cheats.h"
 #include "collisions.h"
@@ -76,7 +77,7 @@ static Feature Needs(Command c)
     case Command::FollowerLimit: return Feature::Homies;
     case Command::Voice: return Feature::Voice;
     case Command::Suit: case Command::CountAsNaked: return Feature::Suits;
-    case Command::Body: return Feature::Body;
+    case Command::Body: case Command::Avatar: return Feature::Body;
     default: return Feature::Core;
     }
 }
@@ -141,6 +142,7 @@ static void Execute(const Request& r, unsigned char* base)
     case Command::Suit:          WearSuit(r.i); break;
     case Command::CountAsNaked:  CountAsNaked((Naked)r.i); break;
     case Command::Body:          ChooseBody(r.i); break;
+    case Command::Avatar:        WantAvatar(r.i != 0); break;
     case Command::AddCash:      AddCash(r.i); break;
     case Command::StepTimeStage: StepTimeStage(base, r.i); break;
     case Command::GameCheatOn:  SetGameCheat(base, r.i, true, r.f); break;
@@ -227,6 +229,8 @@ void RunTickBridge(unsigned char* exeBase)
     if (Works(Feature::Voice)) UpdateVoice(coop);
     g_tickStep = "body";
     if (Works(Feature::Body) && Works(Feature::Suits)) UpdateBody(coop);
+    g_tickStep = "bahamut";
+    if (Works(Feature::Body) && Works(Feature::Suits)) UpdateAvatar(coop);
     g_tickStep = "suit";
     if (Works(Feature::Suits)) UpdateSuits(coop);
     g_tickStep = "teleport";

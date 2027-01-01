@@ -26,4 +26,9 @@ void SuitsAfterLoad(); // the game is loading, his clothes come from the save
 // Tick thread.
 void WearSuit(int index);
 bool ClothesLoading(unsigned char* player);
+// For a change that the game does itself, with one of its suits: remembers his own clothes
+// before it, so the save gets them, and gives them back after it.
+bool KeepClothes(const char* item); // its internal name; false: not possible now
+bool ClothesKept();                 // that suit is still on
+void GiveClothesBack();
 void UpdateSuits(bool coop); // every tick
