@@ -16,6 +16,7 @@ static const unsigned JOIN_RVA      = 0x0097DF40 - BASE; // cdecl(leader, human,
 static const unsigned LIMIT_RVA     = 0x0097DBF0 - BASE; // cdecl(leader)
 static const unsigned FOLLOWERS_RVA = 0x0097D6D0 - BASE; // cdecl(leader)
 static const unsigned PARTY_OF_RVA  = 0x00507100 - BASE; // cdecl(human), null without one
+static const unsigned NEXT_RVA      = 0x00507040 - BASE; // this = party; not the player
 static const unsigned LEAVE_RVA     = 0x009D8A50 - BASE; // cdecl(human, delete)
 static const unsigned CAN_CALL_RVA  = 0x007E64F0 - BASE; // cdecl(homie), by phone
 static const unsigned BLOCKED_RVA   = 0x007E5240 - BASE; // cdecl(homie), by the mission
@@ -38,6 +39,7 @@ static const unsigned PEOPLE_IN_CODE_RVA = 0x00BE75F4 - BASE, PEOPLE_COUNT_RVA =
 static const unsigned C_SIZE = 0x54, C_NAME = 0x00, C_DEFINITION = 0x08, C_PERSONA = 0x28;
 
 static const unsigned O_HANDLE = 0x08, O_POSITION = 0x40, O_MATRIX = 0x4C; // any game object
+static const unsigned P_PERSON = 0xF0;   // human: his entry in the list of people
 static const unsigned P_BITS = 0x1DA5, IS_HOMIE = 0x10, P_SPAWNER = 0x1DA8; // human
 static const unsigned V_RELEASE = 0x5C; // method of a spawner
 static const unsigned char SAINTS = 0;  // team, as the game gives homies
@@ -156,8 +158,33 @@ static void* Create(unsigned char* player, unsigned char* homie)
 
 static int Limit(void* player)
 {
-    const int game = Call<int>(LIMIT_RVA, player);
-    return g_wantedLimit > game ? g_wantedLimit : game;
+    const int game = Call<int>(LIMIT_RVA, player), limit = g_wantedLimit > game ? g_wantedLimit : game;
+    return limit < MOST_FOLLOWERS ? limit : MOST_FOLLOWERS;
+}
+
+static std::vector<void*> Followers(void* player)
+{
+    std::vector<void*> all;
+    void* party = Call<void*>(PARTY_OF_RVA, player);
+    if (!party) return all;
+    int at = -1;
+    while (void* one = ((void* (__thiscall*)(void*, int*))(g_base + NEXT_RVA))(party, &at)) {
+        if (one != player) all.push_back(one);
+        if (all.size() >= 40) break;
+    }
+    return all;
+}
+
+static std::string NameOf(void* human)
+{
+    for (int i = 0; i < (int)g_homies.size(); ++i)
+        if (HomieAt(i) && BodyOf(HomieAt(i)) == human) return g_homies[i].label;
+    unsigned char* person = At<unsigned char*>(human, P_PERSON);
+    unsigned char* first = PersonAt(0);
+    const size_t at = person - first;
+    if (first && person >= first && at % C_SIZE == 0 && at / C_SIZE < g_people.size() && !g_people[at / C_SIZE].empty())
+        return g_people[at / C_SIZE];
+    return "Somebody";
 }
 
 static bool HasRoom(void* player, const char* who)
@@ -244,8 +271,31 @@ void SpawnGuard(int index)
     if (!body) { Log("person %s: the game did not create them", name); return; }
     At<unsigned char>(body, P_BITS) &= (unsigned char)~IS_HOMIE;
     SetTeam(body);
+    if (!Join(player, body)) { // would only stand around
+        Log("person %s: does NOT follow, sent away", name);
+        Release(body);
+        return;
+    }
     g_guards.push_back({ { At<unsigned>(body, O_HANDLE), At<unsigned>(body, O_HANDLE + 4) } });
-    Log("person %s: %s", name, Join(player, body) ? "follows" : "does NOT follow");
+    Log("person %s: follows", name);
+}
+
+void SendHome(unsigned id)
+{
+    unsigned char* player = GetCurrentPlayer();
+    if (!player || !id) return;
+    for (void* body : Followers(player)) {
+        if (At<unsigned>(body, O_HANDLE) != id) continue;
+        Log("follower %s: sent home", NameOf(body).c_str());
+        Call<void>(LEAVE_RVA, body, 0);
+        for (size_t i = 0; i < g_guards.size(); ++i)
+            if (g_guards[i].handle[0] == id) {
+                Release(body);
+                g_guards.erase(g_guards.begin() + i);
+                break;
+            }
+        return;
+    }
 }
 
 void SendAllHome()
@@ -285,7 +335,8 @@ void UpdateHomies(bool coop)
     static ULONGLONG last = 0;
     if (GetTickCount64() - last < 250) return;
     last = GetTickCount64();
-    const Party party = { Call<int>(FOLLOWERS_RVA, (void*)player), Limit(player) };
+    Party party = { Call<int>(FOLLOWERS_RVA, (void*)player), Limit(player), {} };
+    for (void* body : Followers(player)) party.followers.push_back({ NameOf(body), At<unsigned>(body, O_HANDLE) });
     std::vector<bool> here;
     for (int i = 0; i < (int)g_homies.size(); ++i) here.push_back(HomieAt(i) && Follows(player, BodyOf(HomieAt(i))));
     std::lock_guard<std::mutex> guard(g_lock);

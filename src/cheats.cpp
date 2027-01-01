@@ -7,6 +7,7 @@
 #include <string.h>
 #include "MinHook.h"
 #include "cheats.h"
+#include "protect.h"
 #include "suits.h"
 #include "vehicles.h"
 #include "version_check.h"
@@ -422,6 +423,70 @@ static void SetListed(int index, bool on)
 
 unsigned char* GetCurrentPlayer() { return g_player; }
 
+// ---- Ped War ----
+
+// It gives everybody around flags such as "attack the player on sight". Off, the game only
+// replaces the passers-by; followers and people of a mission kept the flags. So remember them.
+static const unsigned PED_WAR_ON = 0x006F7820;
+static const unsigned WORLD_RVA = 0x065382B4 - BASE; // pointer
+static const unsigned W_OBJECTS = 0x58, W_PEOPLE = 0x1FC, W_PEOPLE_COUNT = 0x204;
+static const unsigned H_HANDLE = 0x08, H_AI_FLAGS = 0x2B8, H_BITS = 0x1DA5, H_READY = 0x80;
+namespace { struct Calm { unsigned handle[2], before, changed; }; }
+static std::vector<Calm> g_calm;
+
+static std::vector<unsigned char*> PeopleAround(unsigned char* exeBase)
+{
+    std::vector<unsigned char*> people;
+    unsigned char* world = At<unsigned char*>(exeBase, WORLD_RVA);
+    if (!world) return people;
+    unsigned char** objects = At<unsigned char**>(world, W_OBJECTS);
+    const unsigned short* which = At<const unsigned short*>(world, W_PEOPLE);
+    for (int i = 0; objects && which && i < At<int>(world, W_PEOPLE_COUNT); ++i)
+        if (unsigned char* human = objects[which[i]])
+            if (human[H_BITS] & H_READY) people.push_back(human);
+    return people;
+}
+
+static void BeforePedWar(unsigned char* exeBase)
+{
+    g_calm.clear();
+    for (unsigned char* h : PeopleAround(exeBase))
+        g_calm.push_back({ { At<unsigned>(h, H_HANDLE), At<unsigned>(h, H_HANDLE + 4) }, At<unsigned>(h, H_AI_FLAGS), 0 });
+}
+
+static void AfterPedWar(bool on)
+{
+    int restored = 0;
+    for (Calm& c : g_calm) {
+        unsigned char* h = (unsigned char*)ObjectFromHandle(c.handle);
+        if (!h) continue;
+        unsigned& flags = At<unsigned>(h, H_AI_FLAGS);
+        if (on) { c.changed = flags ^ c.before; continue; }
+        flags = (flags & ~c.changed) | (c.before & c.changed);
+        if (c.changed) ++restored;
+    }
+    if (on) return;
+    Log("ped war: %d people calmed down again", restored);
+    g_calm.clear();
+}
+
+// Something else than this mod may change these, and then people act strangely.
+static void WatchGame(unsigned char* exeBase)
+{
+    static const struct { unsigned rva; int size; const char* name; } WATCHED[] = {
+        { FLAGS_RVA, 4, "cheat flags" }, { 0x04906C5A - BASE, 1, "everybody hates the Saints" },
+        { 0x04906C59 - BASE, 1, "STAG in the city" }, { PED_TYPE_RVA, 4, "pedestrian type" },
+    };
+    static unsigned last[4] = {};
+    static int logged = 0;
+    for (int i = 0; i < 4; ++i) {
+        const unsigned now = WATCHED[i].size == 4 ? At<unsigned>(exeBase, WATCHED[i].rva) : exeBase[WATCHED[i].rva];
+        if (now == last[i]) continue;
+        if (logged++ < 200) Log("game: %s %X -> %X", WATCHED[i].name, last[i], now);
+        last[i] = now;
+    }
+}
+
 void SetGameCheat(unsigned char* exeBase, int index, bool on, float spawnDistance)
 {
     if (!g_player || index < 0 || index >= (int)g_list.size()) return;
@@ -451,7 +516,10 @@ void SetGameCheat(unsigned char* exeBase, int index, bool on, float spawnDistanc
                 SetGameCheat(exeBase, i, false);
     // Logged first, so a crash shows which cheat did it.
     Log("game cheat %s: %s", c.name.c_str(), c.toggle ? (on ? "on" : "off") : "used");
+    const bool pedWar = At<unsigned>(e, E_ON) == (unsigned)(size_t)exeBase + PED_WAR_ON - BASE;
+    if (pedWar && on) BeforePedWar(exeBase);
     fn(e + E_DATA, 1);
+    if (pedWar) AfterPedWar(on);
     if (c.toggle) SetListed(index, on);
     if (IsRemembered(exeBase, index)) Remember(c.name, on);
 }
@@ -493,6 +561,7 @@ static void __cdecl ResetDetour()
 {
     Log("cheat reset by the game");
     SuitsAfterLoad();
+    ForgetMission();
     TableCheatsOff(g_hookBase);
     g_originalReset();
 }
@@ -560,6 +629,7 @@ void ApplyCheats(unsigned char* exeBase)
     // The game clears its whole cheat block on resets, so reapply every tick.
     if (g_wantFlags && !g_suspended) At<unsigned>(exeBase, FLAGS_RVA) |= g_wantFlags;
     if (g_pedType && !g_suspended) At<int>(exeBase, PED_TYPE_RVA) = g_pedType;
+    WatchGame(exeBase);
     if (!g_suspended) FollowVehicle(exeBase);
     g_clock = exeBase[CLOCK_RVA] * 60 + exeBase[CLOCK_RVA + 1];
     g_stage = At<int>(exeBase, STAGE_RVA);

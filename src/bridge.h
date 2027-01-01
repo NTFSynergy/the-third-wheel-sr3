@@ -30,6 +30,7 @@ enum class Command {
     GiveVehicle,    // i = index in ReadShowroom(), f = as for GameCheatOn
     CallHomie,      // i = index in ReadHomies(). Sends him home if he is here
     SpawnGuard,     // i = index in ReadPeople()
+    SendHome,       // i = Follower::id
     SendAllHome,
     FollowerLimit,  // i = number, 0 = as in the game
     Voice,          // i = index for VoiceName()

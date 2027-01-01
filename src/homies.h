@@ -11,7 +11,15 @@ struct Homie {
     bool usable;       // false: DLC not installed, or nobody in it
     bool here;         // follows the player
 };
-struct Party { int now, limit; };
+struct Follower {
+    std::string name;
+    unsigned    id; // for SendHome()
+};
+struct Party {
+    int now, limit;
+    std::vector<Follower> followers; // everybody, homies too
+};
+static const int MOST_FOLLOWERS = 5; // a party in this game has room for six, the player included
 
 // Any thread.
 std::vector<Homie> ReadHomies();
@@ -24,5 +32,6 @@ void StartHomies(unsigned char* exeBase); // after StartProtectHooks()
 void UpdateHomies(bool coop);   // every tick
 void CallHomie(int index);      // in ReadHomies(). Sends him home if he is here
 void SpawnGuard(int index);     // in ReadPeople()
+void SendHome(unsigned id);     // one of Party::followers
 void SendAllHome();
 void SetFollowerLimit(int limit); // 0 = as in the game

@@ -139,8 +139,8 @@ static void Load()
         Suit one;
         one.label = shown ? PlainText(shown) : std::string();
         if (one.label.empty() || one.label[0] == '!') one.label = name;
-        // Matt's fight also swaps the skeleton for this one.
-        one.usable = owned && options > 0 && variants > 0 && name != "Bahamut Suit";
+        // Matt's fight also swaps the skeleton for the first one, the other has no head.
+        one.usable = owned && options > 0 && variants > 0 && name != "Bahamut Suit" && name != "Cyrus Suit";
         Log("suit %d item %d %s \"%s\": %d wear options, %d variants, dlc %d%s", (int)suits.size(), i, name.c_str(),
             one.label.c_str(), options, variants, dlc, one.usable ? "" : ", left out");
         suits.push_back(one);

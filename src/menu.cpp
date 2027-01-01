@@ -630,6 +630,13 @@ static void DrawVehicles(const std::vector<GameCheat>& cheats)
             PostCommand(Command::GiveVehicle, i, M.where == 0 ? (float)METRES[M.away] : 0.0f);
 }
 
+static bool Offer(const char* name, const char* verb, const char* help, bool full, const char* fullHelp)
+{
+    if (!full) return Push(name, verb, help);
+    Row(name, Kind::Push, "Full", false, fullHelp);
+    return false;
+}
+
 static void DrawHomies()
 {
     const Need need(Feature::Homies);
@@ -638,20 +645,24 @@ static void DrawHomies()
     if (homies.empty()) return;
     const Party party = ReadParty();
     static char help[80];
+    const bool full = party.now >= party.limit;
     snprintf(help, sizeof(help), "%d of %d follow you", party.now, party.limit);
+    static char fullHelp[80];
+    snprintf(fullHelp, sizeof(fullHelp), "%d of %d follow you already, send somebody home first", party.now, party.limit);
+    for (const Follower& f : party.followers)
+        if (Push(("Send home: " + f.name).c_str(), "Send", "Leaves you, the others stay")) PostCommand(Command::SendHome, (int)f.id);
     if (Push("Send everybody home", "Send", help)) PostCommand(Command::SendAllHome);
-    static const char* const LIMIT_NAMES[] = { "As in game", "4", "6", "8", "10" };
-    static const int LIMIT[] = { 0, 4, 6, 8, 10 };
+    static const char* const LIMIT_NAMES[] = { "As in game", "4", "5" };
+    static const int LIMIT[] = { 0, 4, 5 };
     static int limit = 0;
-    if (Choice("Follower limit", limit, LIMIT_NAMES, 5, "The game allows 3. More has not been tried"))
+    if (Choice("Follower limit", limit, LIMIT_NAMES, 3, "3 in the game, and it has no room for more than 5. Its screen shows 3"))
         PostCommand(Command::FollowerLimit, LIMIT[limit]);
     for (int i = 0; i < (int)homies.size(); ++i)
-        if (homies[i].usable && Push(homies[i].label.c_str(), homies[i].here ? "Send" : "Call",
-                                     homies[i].here ? "Sends them home" : "Appears next to you and follows you"))
+        if (homies[i].usable && !homies[i].here && Offer(homies[i].label.c_str(), "Call", "Appears next to you and follows you", full, fullHelp))
             PostCommand(Command::CallHomie, i);
     const std::vector<std::string> people = ReadPeople();
     for (int i = 0; i < (int)people.size(); ++i)
-        if (!people[i].empty() && Push(people[i].c_str(), "Spawn", "Follows you. May look or act odd"))
+        if (!people[i].empty() && Offer(people[i].c_str(), "Spawn", "Follows you. May look or act odd", full, fullHelp))
             PostCommand(Command::SpawnGuard, i);
 }
 
@@ -700,7 +711,7 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
     Factor("Game speed", WorldSetting::GameSpeed, SPEED, SPEED_NAMES, 7, "Slow or fast motion");
     {
         const Need need(Feature::Allies);
-        if (Toggle("Protect allies", M.protect, "Followers. Also in Heli Assault, Guardian Angel, Trafficking")) {
+        if (Toggle("Protect allies", M.protect, "Followers, and whom activities and most missions tell you to defend")) {
             M.protect = !M.protect;
             PostCommand(M.protect ? Command::ProtectAlliesOn : Command::ProtectAlliesOff);
         }

@@ -123,6 +123,11 @@ static const Probe PROBES[] = {
     { 0x00A419AC, CALL, 0x0094D530, VOICE }, // give it
     { 0x00836359, CALL, 0x00831170, VOICE }, // the voice chosen for the character
     { 0x00641FB3, CALL, 0x007090A0, VOICE }, // id of the voice in use
+    { 0x00641FC2, CALL, 0x00491EA0, VOICE }, // does a voice have a line
+    { 0x0070D6B6, CALL, 0x00490990, VOICE }, // play a line
+    { 0x00642011, CALL, 0x008F8730, ALLIES }, // icon over an object
+    { 0x00A273BF, CALL, 0x00A272C0, ALLIES }, // human from the name in a mission
+    { 0x00605BC0, LOAD_EAX, 0x065382B4, WORLD }, // everything in the world
     { 0x005E4BDF, CALL, 0x00823FB0, SUITS }, // put on a piece of clothing
     { 0x005E4BE4, CALL, 0x00552B90, SUITS }, // its sound
     { 0x008241F3, CALL, 0x008206A0, SUITS }, // what is worn in a slot
