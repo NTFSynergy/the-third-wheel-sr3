@@ -22,3 +22,4 @@ void RefillAmmo(unsigned char* exeBase);            // every weapon and grenade 
 // One in each hand, for the weapons where the game allows it with the last upgrade.
 void SetDualWield(int mode); // 0 as bought, 1 always, 2 never
 void UpdateDualWield(unsigned char* exeBase, bool coop);
+void SaveDualAsBought(unsigned char* exeBase, unsigned char* weapons, int count); // the weapons in a save

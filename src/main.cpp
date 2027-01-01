@@ -23,6 +23,7 @@
 #include "version_check.h"
 #include "weapons.h"
 #include "world.h"
+#include "save_guard.h"
 #include "settings.h"
 #include "stall.h"
 
@@ -119,6 +120,7 @@ static DWORD WINAPI Init(LPVOID)
         StartVoice((unsigned char*)g_base);
         StartSuits((unsigned char*)g_base);
         StartCity((unsigned char*)g_base);
+        StartSaveGuard((unsigned char*)g_base);
         StartBody((unsigned char*)g_base); // after StartHomies()
         StartStall((unsigned char*)g_base);
         ReadGameArt();

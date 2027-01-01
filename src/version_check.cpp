@@ -189,6 +189,13 @@ static const Probe PROBES[] = {
     { 0x0071A5F0, LOAD_EAX, 0x04929CD4, UPGRADES }, // the entry of nitrous
     { 0x00961ABA, CALL, 0x009DCDD0, UPGRADES }, // what the upgrades leave of a damage
     { 0x00A4055C, CALL, 0x0094C240, UPGRADES }, // no health regeneration
+    { 0x0071E3B0, CALL, 0x009DAA90, UPGRADES }, // instant reload
+    { 0x0071E396, CALL, 0x009DAB10, UPGRADES }, // endless ammo
+    { 0x0071E25B, CALL, 0x009FEC10, UPGRADES }, // longer sprint
+    { 0x0071E270, CALL, 0x009FEA10, UPGRADES }, // endless sprint
+    { 0x00B97511, 0x05, 0x048ABB24, UPGRADES }, // how fast notoriety grows, last byte of the opcode
+    { 0x006F73C8, 0x05, 0x048FE7A0, CORE }, // low gravity, the same
+    { 0x00B93A6F, CALL, 0x00B97B10, DUAL_WIELD }, // fill in a save
     { 0x009DCF48, LOAD_AL, 0x05A423BB, UPGRADES }, // no ragdoll
     { 0x005E8A25, SET_ECX, 0x048A74B0, UPGRADES }, // number of collectibles of a kind
     { 0x007EA141, SET_ESI, 0x056BDBD8, TIMERS }, // timers on the screen

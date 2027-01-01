@@ -141,6 +141,39 @@ void GetAllUpgrades()
     Log("upgrades: %d given, %d did not fit", given, left);
 }
 
+// What the save keeps of the upgrades apart from who owns what. Without this it would all
+// still be there after a reset. Types the player still has one of are left alone.
+static const unsigned INSTANT_RELOAD_RVA = 0x009DAA90 - BASE; // cdecl(player, weapon category, on)
+static const unsigned ENDLESS_AMMO_RVA   = 0x009DAB10 - BASE; // the same, for the last of each kind of ammo upgrades
+static const unsigned SPRINT_LENGTH_RVA  = 0x009FEC10 - BASE; // cdecl(factor, 1 = here)
+static const unsigned SPRINT_ENDLESS_RVA = 0x009FEA10 - BASE; // cdecl(on, 1 = here, 3 = by the upgrade, 0)
+static const unsigned NOTORIETY_GAIN_RVA = 0x048ABB24 - BASE; // float, police and three gangs, 1 = no upgrade
+static const unsigned P_MELEE = 0x1B70;                       // float, 1 = no upgrade
+static const unsigned E_VALUE = 0x08, E_CATEGORY = 0x0C;
+enum { SPRINT = 0x08, RESISTANCE = 0x09, NOTORIETY = 0x0A, REGENERATION = 0x0B, MELEE = 0x13, AMMO = 0x15,
+       INSTANT_RELOAD = 0x16, MUSCLES = 0x2D };
+
+static void ForgetEffects(unsigned char* player)
+{
+    typedef void (__cdecl *PerCategoryFn)(void* player, int category, int on);
+    if (!OwnsType(RESISTANCE)) for (int i = 0; i < KINDS; ++i) At<float>(player, P_RESIST + i * 4) = 1.0f;
+    if (!OwnsType(REGENERATION)) At<float>(player, P_REGEN_GAIN) = 1.0f;
+    if (!OwnsType(NOTORIETY)) for (int i = 0; i < 4; ++i) At<float>(g_base, NOTORIETY_GAIN_RVA + i * 4) = 1.0f;
+    if (!OwnsType(MELEE) && !OwnsType(MUSCLES)) At<float>(player, P_MELEE) = 1.0f;
+    if (!OwnsType(SPRINT)) {
+        ((void (__cdecl*)(float, int))(g_base + SPRINT_LENGTH_RVA))(1.0f, 1);
+        ((void (__cdecl*)(int, int, int, int))(g_base + SPRINT_ENDLESS_RVA))(0, 1, 3, 0);
+    }
+    for (unsigned i = 0; i < Count(); ++i) {
+        unsigned char* e = EntryAt(i);
+        if (e[E_OWNED]) continue;
+        if (At<unsigned>(e, E_TYPE) == INSTANT_RELOAD)
+            ((PerCategoryFn)(g_base + INSTANT_RELOAD_RVA))(player, e[E_VALUE], 0);
+        else if (At<unsigned>(e, E_TYPE) == AMMO && At<float>(e, E_VALUE) <= 0.0f)
+            ((PerCategoryFn)(g_base + ENDLESS_AMMO_RVA))(player, e[E_CATEGORY], 0);
+    }
+}
+
 void ResetAllUpgrades()
 {
     if (!GetCurrentPlayer()) return;
@@ -153,9 +186,7 @@ void ResetAllUpgrades()
         e[E_OWNED] = 0; // when a save is loaded, only the owned ones are applied
         ++taken;
     }
-    // But the save also keeps what these two have added up to.
-    for (int i = 0; i < KINDS; ++i) At<float>(GetCurrentPlayer(), P_RESIST + i * 4) = 1.0f;
-    At<float>(GetCurrentPlayer(), P_REGEN_GAIN) = 1.0f;
+    ForgetEffects(GetCurrentPlayer());
     Log("upgrades: %d taken away", taken);
 }
 

@@ -246,3 +246,25 @@ void UpdateDualWield(unsigned char* exeBase, bool coop)
     }
     g_dualRestore = false;
 }
+
+// A save keeps how each weapon is held, so "Always" would stay without the upgrade.
+static const unsigned SAVED_SIZE = 0x1C, SAVED_ITEM = 0x00, SAVED_DUAL = 0x18, I_HASH = 0x04;
+
+void SaveDualAsBought(unsigned char* exeBase, unsigned char* weapons, int count)
+{
+    unsigned char* player = GetCurrentPlayer();
+    if ((!g_dualMode && !g_dualRestore) || !player || count < 0 || count > 16) return;
+    typedef bool (__thiscall *BoughtFn)(void* inventory, void* type);
+    const int types = At<int>(exeBase, TYPE_COUNT_RVA);
+    for (int i = 0; i < count; ++i) {
+        unsigned char* saved = weapons + i * SAVED_SIZE;
+        for (int t = 0; t < types && t < MAX_TYPES; ++t) {
+            unsigned char* type = Type(exeBase, t);
+            unsigned char* item = type ? At<unsigned char*>(type, T_ITEM) : nullptr;
+            if (!item || At<unsigned>(item, I_HASH) != At<unsigned>(saved, SAVED_ITEM)) continue;
+            if (At<unsigned>(type, T_FLAGS) & CAN_DUAL)
+                saved[SAVED_DUAL] = ((BoughtFn)(exeBase + BOUGHT_RVA))(player + P_INVENTORY, type);
+            break;
+        }
+    }
+}

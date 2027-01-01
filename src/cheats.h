@@ -92,4 +92,5 @@ void ApplyCheats(unsigned char* exeBase);
 void SuspendCheats(unsigned char* exeBase, bool suspend);
 
 // Hooks the game's cheat reset (new game or load). Call after MH_Initialize().
+void FixFallDamage(float& left, const char* where); // what the game's Low Gravity leaves behind
 void StartCheatHook(unsigned char* exeBase);

@@ -602,6 +602,17 @@ void StartCheatHook(unsigned char* exeBase)
     Log("cheat reset hook: %s", MH_StatusToString(s));
 }
 
+// The game's Low Gravity also takes away three quarters of the damage from falling. It writes
+// that into the player, the save keeps it, and nobody puts it back after loading.
+static const unsigned P_FALL = 0x27A4, LOW_GRAVITY_RVA = 0x048FE7A0 - BASE; // float; float, 0 while it is off
+
+void FixFallDamage(float& left, const char* where)
+{
+    if (left != 0.25f) return;
+    left = 1.0f;
+    Log("damage from falling back to normal (%s)", where);
+}
+
 void RefreshPlayer(unsigned char* exeBase)
 {
     unsigned char* p = GetPlayer(exeBase);
@@ -640,6 +651,7 @@ void ApplyCheats(unsigned char* exeBase)
     g_present = p != nullptr;
     if (!p) return;
     ApplySuperPowered(p, g_super && !g_suspended);
+    if (At<float>(exeBase, LOW_GRAVITY_RVA) == 0.0f) FixFallDamage(At<float>(p, P_FALL), "player");
     if (!g_suspended) {
         RestoreCheats(exeBase);
         if (g_wantBits) At<unsigned>(p, P_BITS) |= g_wantBits;
