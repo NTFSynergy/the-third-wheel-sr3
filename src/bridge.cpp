@@ -77,7 +77,7 @@ static Feature Needs(Command c)
     case Command::FollowerLimit: return Feature::Homies;
     case Command::Voice: return Feature::Voice;
     case Command::Suit: case Command::CountAsNaked: return Feature::Suits;
-    case Command::Body: case Command::Avatar: return Feature::Body;
+    case Command::Body: case Command::Avatar: case Command::AvatarAttack: return Feature::Body;
     default: return Feature::Core;
     }
 }
@@ -143,6 +143,7 @@ static void Execute(const Request& r, unsigned char* base)
     case Command::CountAsNaked:  CountAsNaked((Naked)r.i); break;
     case Command::Body:          ChooseBody(r.i); break;
     case Command::Avatar:        WantAvatar(r.i != 0); break;
+    case Command::AvatarAttack:  ChooseAvatarAttack(r.i); break;
     case Command::AddCash:      AddCash(r.i); break;
     case Command::StepTimeStage: StepTimeStage(base, r.i); break;
     case Command::GameCheatOn:  SetGameCheat(base, r.i, true, r.f); break;

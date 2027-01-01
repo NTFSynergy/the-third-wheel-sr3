@@ -590,6 +590,15 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
         else if (Toggle("Bahamut", AvatarWanted(), AvatarWanted() && !AvatarOn() ? "Loading, get out of the vehicle if you are in one"
                         : "Test, may crash: the giant from the fight with Matt Miller. Off after a load, in clothes shops and some cutscenes"))
             PostCommand(Command::Avatar, !AvatarWanted());
+        if (AvatarWanted()) {
+            static int attack = 0;
+            static double chosen = -1.0;
+            if (ImGui::GetTime() - chosen > 0.5) attack = AvatarAttack();
+            if (Choice("Bahamut's attack", attack, AvatarAttackNames(), AvatarAttackCount(), "Test: what the normal attack does")) {
+                chosen = ImGui::GetTime();
+                PostCommand(Command::AvatarAttack, attack);
+            }
+        }
     }
     {
         const Need need(Feature::Suits);

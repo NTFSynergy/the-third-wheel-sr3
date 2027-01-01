@@ -1,11 +1,13 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
 #include <atomic>
+#include <string.h>
 #include "avatar.h"
 #include "body.h"
 #include "cheats.h"
 #include "settings.h"
 #include "suits.h"
+#include "tables.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -29,12 +31,22 @@ static const unsigned NEVER_MADE_RVA = 0x012F07E0 - BASE, BONE_SETS_RVA = 0x062E
 static const unsigned FIND_RVA       = 0x00DB7770 - BASE; // cdecl(name): an archive the game loads as a whole, or null
 static const unsigned STATE_RVA      = 0x00DB3DA0 - BASE; // cdecl(archive), 3 = in memory
 static const unsigned LOAD_RVA       = 0x00DB40E0 - BASE; // cdecl(archive): one user more, its first field is how many
-static const unsigned UNLOAD_RVA     = 0x00DB3D10 - BASE; // and one less, goes with the last one
-static const int      IN_MEMORY = 3, ON_ITS_WAY_OUT = 4; // asked for then, it stays but is not counted
+static const int      IN_MEMORY = 3, BROKEN = 5; // the second after it was loaded, given up and asked for again
 static const unsigned ANIMATION_RVA  = 0x004AAFB0 - BASE; // cdecl(number), null if there is none
 static const unsigned P_BODY = 0xD24, B_SKELETON = 0x10;
 static const unsigned S_SET = 0x30, S_GROUP = 0x44, S_COUNT = 0x48, S_PLAYS = 0x4C; // what it plays, each:
 static const unsigned PLAYS_SIZE = 0x84, PLAYS_ACTION = 0x08, PLAYS_BITS = 0x80;     // its number first
+// The normal attack takes one of two moves at random. Others have effects of their own.
+static const unsigned MOVE_RVA = 0x00981D60 - BASE; // cdecl(name): number of a melee move, -1 if there is none
+static const unsigned NORMAL_B_RVA = 0x048A7024 - BASE, NORMAL_A_RVA = 0x048A7028 - BASE; // numbers, short
+static const char* const NORMAL_A = "Avatar-P_Attack_A", * const NORMAL_B = "Avatar-P_Attack_B";
+static const unsigned MOVES_RVA = 0x05A32FB8 - BASE, MOVE_COUNT_RVA = 0x05A32FBC - BASE, MOVE_SIZE = 0x11C; // the first is a pointer
+static const unsigned M_ACTION = 0x24, M_FORCE = 0x48, M_DAMAGE = 0x4C, M_DAMAGE_PLAYER = 0x50, M_LIMB = 0xF0, M_BITS = 0xF8;
+static const unsigned P_MOVE = 0x1358, P_HITS = 0x13C8, P_FIST = 0x14B0, P_PLACE = 0x40; // the third is what does the hitting
+static const unsigned WAVE_RVA = 0x048A6FF8 - BASE; // numbers of the shockwave
+static const char* const ATTACKS[] = { "Fists", "Shockwave", "Stomp", "Fireballs", "Flames" };
+static const char* const MOVES[]   = { NORMAL_A, "Avatar_Attack_Shockwave", "Avatar_Attack_Stomp", "Avatar_Attack_Fireballs", "Avatar-P_Attack_Flame" };
+ONE_FOR_EACH(MOVES, CountOf(ATTACKS));
 static const unsigned D_MESH = 0x08, D_MODEL = 0xD8; // definition
 static const unsigned P_DEFINITION = 0xF4, P_STANCE = 0xCC8, P_MOVE_BITS = 0x15C5, P_CARRIES = 0x1B78;
 static const int      AVATAR_STANCE = 0x10, MOVE_STANCE = 0x0C; // the second while it attacks, with bit 4
@@ -45,12 +57,13 @@ static const char     MISSION[] = "m16"; // his animations and effects are in no
 
 static unsigned char* g_base = nullptr;
 static std::atomic<bool> g_wanted(false), g_on(false);
+static std::atomic<int>  g_attack(0);
+static bool      g_changedMoves = false;
 static void*     g_definition = nullptr;
 static void*     g_ownDefinition = nullptr;
 static unsigned  g_request = NONE, g_old = NONE; // the second is given up a little later
 static ULONGLONG g_since = 0, g_oldSince = 0, g_turned = 0;
 static void*     g_archive = nullptr; // of the mission, while we are one of its users
-static ULONGLONG g_giveUp = 0;        // since when it is no longer needed
 
 template <class T> static T& At(const void* p, unsigned offset) { return *(T*)((char*)p + offset); }
 template <class R, class... A> static R Call(unsigned rva, A... args)
@@ -70,11 +83,40 @@ static void ReleaseOld(bool now)
     g_old = NONE;
 }
 
+static int Move(const char* name) { return (short)Call<int>(MOVE_RVA, name); }
+
+// Only while he is Bahamut, his mission has the game's own.
+static void SetMoves(int attack)
+{
+    const int a = Move(NORMAL_A), b = Move(NORMAL_B), other = Move(MOVES[attack]);
+    short& nowA = At<short>(g_base, NORMAL_A_RVA);
+    short& nowB = At<short>(g_base, NORMAL_B_RVA);
+    if (a == -1 || b == -1 || other == -1 || (!g_changedMoves && (nowA != a || nowB != b))) {
+        Log("bahamut: moves are %d and %d, expected %d and %d, %s is %d: not changed", nowA, nowB, a, b, MOVES[attack], other);
+        g_attack = 0;
+        return;
+    }
+    nowA = (short)(attack ? other : a);
+    nowB = (short)(attack ? other : b);
+    g_changedMoves = attack != 0;
+    Log("bahamut: attack %s, moves %d and %d", ATTACKS[attack], nowA, nowB);
+}
+
+int  AvatarAttackCount() { return CountOf(ATTACKS); }
+const char* const* AvatarAttackNames() { return ATTACKS; }
+int  AvatarAttack() { return g_attack; }
+void ChooseAvatarAttack(int attack)
+{
+    if (attack < 0 || attack >= CountOf(ATTACKS)) return;
+    g_attack = attack;
+    if (g_on) SetMoves(attack);
+}
+
 static void Stop(const char* why)
 {
     Log("bahamut: %s", why);
     g_wanted = g_on = false;
-    g_giveUp = GetTickCount64();
+    if (g_changedMoves) SetMoves(0);
     if (g_request == NONE) return;
     ReleaseOld(true);
     g_old = g_request;
@@ -91,11 +133,17 @@ void WantAvatar(bool on)
 }
 
 // Straight from the game's archives. Its own way, swapping in a part of the city, only
-// works while the mission runs. Nothing of it gets into the save.
+// works while the mission runs. Nothing of it gets into the save. Stays in memory until the
+// game ends: given up once, it does not load a second time.
 static bool LoadMission()
 {
-    g_giveUp = 0;
-    if (g_archive) return true;
+    if (g_archive) {
+        const int state = Call<int>(STATE_RVA, g_archive), users = At<short>(g_archive, 0);
+        if (state != IN_MEMORY) Log("bahamut: archive %s is no longer there: state %d, %d users", MISSION, state, users);
+        if (users > 0 && state != BROKEN) return true;
+        g_archive = nullptr;
+        if (state == BROKEN) return false;
+    }
     void* archive = Call<void*>(FIND_RVA, (const char*)MISSION);
     if (!archive) { Log("bahamut: the game has no archive %s", MISSION); return false; }
     const int state = Call<int>(STATE_RVA, archive), users = At<short>(archive, 0);
@@ -107,16 +155,6 @@ static bool LoadMission()
 }
 
 static bool MissionLoaded() { return g_archive && Call<int>(STATE_RVA, g_archive) == IN_MEMORY; }
-
-static void GiveUpMission()
-{
-    g_giveUp = 0;
-    if (!g_archive) return;
-    const int users = At<short>(g_archive, 0);
-    if (users > 0) Call<void>(UNLOAD_RVA, g_archive);
-    Log("bahamut: archive %s given up, %d users before, %d now", MISSION, users, At<short>(g_archive, 0));
-    g_archive = nullptr;
-}
 
 // For the detailed log: what moves him, a few times after the change.
 static void TellAnimations(unsigned char* player)
@@ -141,6 +179,44 @@ static void TellAnimations(unsigned char* player)
         Log("bahamut:   animation %d%s for action %d, bits %X", number, number >= 0 && Call<void*>(ANIMATION_RVA, number) ? "" : " (none)",
             At<int>(plays, PLAYS_ACTION), At<unsigned>(plays, PLAYS_BITS));
     }
+}
+
+// For the detailed log: what the game knows about his attacks, and whether they reach anybody.
+static void TellMoves()
+{
+    const unsigned char* moves = At<unsigned char*>(g_base, MOVES_RVA);
+    const int count = At<int>(g_base, MOVE_COUNT_RVA);
+    if (!DetailedLog() || !moves) return;
+    for (const char* name : { NORMAL_A, NORMAL_B, MOVES[1], MOVES[2], MOVES[3], MOVES[4] }) {
+        const int n = Move(name);
+        if (n < 0 || n >= count) { Log("bahamut: move %s: %d", name, n); continue; }
+        const unsigned char* m = moves + n * MOVE_SIZE;
+        Log("bahamut: move %d %s: action %d, damage %.1f, to players %.1f, force %.1f, limb %d, bits %X", n, name, At<int>(m, M_ACTION),
+            At<float>(m, M_DAMAGE), At<float>(m, M_DAMAGE_PLAYER), At<float>(m, M_FORCE), At<int>(m, M_LIMB), At<unsigned>(m, M_BITS));
+    }
+    const float* wave = &At<float>(g_base, WAVE_RVA);
+    Log("bahamut: shockwave %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f", wave[0], wave[1], wave[2], wave[3], wave[4], wave[5], wave[6], wave[7]);
+}
+
+static void TellHits(unsigned char* player)
+{
+    static int move = -1, hits = 0, told = 0;
+    static float low = 0, high = 0;
+    if (!DetailedLog()) return;
+    const int now = At<short>(player, P_MOVE);
+    if (now != move) {
+        if (move != -1 && told++ < 60)
+            Log("bahamut: move %d over, fist %.2f to %.2f m above his feet, %d hit", move, low, high, hits);
+        move = now;
+        hits = 0;
+        low = 1000;
+        high = -1000;
+    }
+    if (move == -1) return;
+    const float up = At<float>(player, P_FIST + 4) - At<float>(player, P_PLACE + 4);
+    if (up < low) low = up;
+    if (up > high) high = up;
+    if (At<int>(player, P_HITS) > hits) hits = At<int>(player, P_HITS);
 }
 
 static bool IsAvatar(unsigned char* player)
@@ -187,6 +263,8 @@ static void Turn(unsigned char* player)
     g_turned = GetTickCount64();
     if (At<void*>(player, P_DEFINITION) != g_definition) { TurnBack(player, "the game did not do all of it"); return; }
     Log("bahamut: on, stance %d", At<int>(player, P_STANCE));
+    TellMoves();
+    if (g_attack) SetMoves(g_attack);
 }
 
 void AvatarOffNow(const char* why)
@@ -216,8 +294,6 @@ void UpdateAvatar(bool coop)
     unsigned char* player = GetCurrentPlayer();
     if (!g_base || !player) return;
     ReleaseOld(false);
-    // What moved last may still use the animations.
-    if (g_giveUp && GetTickCount64() - g_giveUp > 3000) GiveUpMission();
     if (g_on && At<void*>(player, P_DEFINITION) != g_definition) { // a load, or a mission gave him his own body
         GiveClothesBack();
         Stop("off, the game gave him his own body");
@@ -236,13 +312,12 @@ void UpdateAvatar(bool coop)
         if (!MissionLoaded()) { TurnBack(player, "his animations are gone"); return; }
         KeepStance(player);
         TellAnimations(player);
+        TellHits(player);
         return;
     }
     if (coop) { Stop("not in co-op"); return; }
     if (vehicle || dead || ShopOrScene()) { g_since = GetTickCount64(); return; }
     if (g_request == NONE) {
-        void* archive = Call<void*>(FIND_RVA, (const char*)MISSION);
-        if (!g_archive && archive && Call<int>(STATE_RVA, archive) == ON_ITS_WAY_OUT && GetTickCount64() - g_since < 10000) return;
         g_definition = Call<void*>(DEFINITION_RVA, (const char*)NAME, 0);
         if (!g_definition) { Stop("not in the game's list"); return; }
         Log("bahamut: loading, mesh \"%s\"", At<const char*>(g_definition, D_MESH) ? At<const char*>(g_definition, D_MESH) : "?");
