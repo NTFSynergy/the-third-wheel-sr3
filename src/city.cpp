@@ -22,6 +22,10 @@ const unsigned ZONES_RVA    = 0x05835210 - BASE; // their hashes, at most 64
 const unsigned COPY_RVA     = 0x00849790 - BASE; // cdecl(to, most), returns how many
 const unsigned SAVE_RVA     = 0x00B95EFF - BASE; // where the save returns to after it
 const unsigned MISSION_RVA  = 0x006CDB60 - BASE; // cdecl, is a mission running
+const unsigned WORLD_RVA    = 0x05849CD0 - BASE; // all objects
+const unsigned FIND_RVA     = 0x005E3AA0 - BASE; // this = the world, (name): one of the places that close roads
+const unsigned CLOSE_RVA    = 0x00A6CF10 - BASE; // cdecl(place, closed, tell others)
+const unsigned CLOSED_RVA   = 0x05B0D584 - BASE; // a bit for each, from 1. This is what the save keeps
 const unsigned HASH_RVA     = 0x00DA2A90 - BASE; // this = result, (text, 0, -1)
 
 // Names from the game's own script, sr3_city.lua.
@@ -34,7 +38,6 @@ const char* const ZONE_NAMES[ZONES] = {
 #define BIT(zone) (1u << (zone))
 
 const char* const TOWER[]  = { "As in the story", "Untouched", "Saints", "Damaged" };
-const char* const HQ[]     = { "As in the story", "Whole", "Damaged" };
 const char* const THERMO[] = { "As in the story", "Gone", "There", "Wreck" };
 const char* const DAED[]   = { "As in the story", "Gone", "There" };
 const char* const SWITCH[] = { "As in the story", "Off", "On" };
@@ -43,19 +46,26 @@ const char* const STATUE[] = { "As in the story", "Whole", "Destroyed" };
 
 const char* const ENDS = sizeof(MOD_STAGE) > 1 ? "Test on a separate save. Ends with a mission or a load" : "Ends with a mission or a load";
 
-struct Part { CityPart shown; unsigned all; unsigned in[3]; }; // in[i] = what choice i + 1 swaps in
+// Swapping the bridges does not tell the traffic, so the story also closes the roads over them
+// by number, "Spline_Disabler<007>" and so on.
+#define ROAD(n) (1ull << (n))
+const unsigned long long DOWNTOWN = ROAD(1) | ROAD(2) | (ROAD(26) - ROAD(7)) | (ROAD(34) - ROAD(27)); // 7 to 25, 27 to 33
+const unsigned long long ISLAND_ROADS = (ROAD(7) - ROAD(3)) | ROAD(26), PARK = ROAD(34);
+const int MOST_ROADS = 34;
+
+// Not here: the Saints' HQ (hq_dmg), nothing changes there, most likely because of its upgrades.
+struct Part { CityPart shown; unsigned all; unsigned in[3]; unsigned long long roads; }; // in[i] = what choice i + 1 swaps in
 const Part PARTS[] = {
     { { "Syndicate Tower", ENDS, TOWER, 4 },
       BIT(TOWER_SAINTS) | BIT(TOWER_DAMAGED), { 0, BIT(TOWER_SAINTS), BIT(TOWER_DAMAGED) } },
-    { { "Saints HQ", ENDS, HQ, 3 }, BIT(HQ_DAMAGED), { 0, BIT(HQ_DAMAGED) } },
-    { { "STAG downtown", "Their buildings and barriers", SWITCH, 3 }, BIT(STAG), { 0, BIT(STAG) } },
-    { { "Lockdown", "Downtown closed, bridges up. Cars may still drive onto them", SWITCH, 3 }, BIT(LOCKDOWN), { 0, BIT(LOCKDOWN) } },
+    { { "STAG downtown", "Their buildings and barriers", SWITCH, 3 }, BIT(STAG), { 0, BIT(STAG) }, PARK },
+    { { "Lockdown", "Bridges up, and no traffic over them", SWITCH, 3 }, BIT(LOCKDOWN), { 0, BIT(LOCKDOWN) }, DOWNTOWN },
     { { "Thermopylae", "STAG's aircraft carrier, south of downtown", THERMO, 4 },
       BIT(THERMOPYLAE) | BIT(THERMOPYLAE_INSIDE) | BIT(THERMOPYLAE_WRECK),
       { 0, BIT(THERMOPYLAE) | BIT(THERMOPYLAE_INSIDE), BIT(THERMOPYLAE_WRECK) } },
     { { "Daedalus", "STAG's flying carrier", DAED, 3 }, BIT(DAEDALUS), { 0, BIT(DAEDALUS) } },
     { { "Arapice Island", "The place only, not who walks there", ISLAND, 3 },
-      BIT(CHEMICALS) | BIT(ZOMBIES), { 0, BIT(CHEMICALS) | BIT(ZOMBIES) } },
+      BIT(CHEMICALS) | BIT(ZOMBIES), { 0, BIT(CHEMICALS) | BIT(ZOMBIES) }, ISLAND_ROADS },
     { { "Magarac statue", ENDS, STATUE, 3 }, BIT(RUBBLE), { 0, BIT(RUBBLE) } },
 };
 const int PART_COUNT = sizeof(PARTS) / sizeof(PARTS[0]);
@@ -144,6 +154,30 @@ void Swap(int zone, bool in)
     Log("city: %s %s%s", ZONE_NAMES[zone], in ? "in" : "out", done ? "" : ", the game refused");
 }
 
+// Whether the story has a road closed. There are 34 but only 32 bits, so the game mixes the
+// first two up with the last two. It closes 1, 2 and 33 together with the rest of downtown.
+bool StoryClosed(int road)
+{
+    const int bit = road == 1 || road == 2 ? 6 : (road - 1) & 31;
+    return (At<unsigned>(CLOSED_RVA) >> bit & 1) != 0;
+}
+
+// Goes around the game's list of closed roads, so the save keeps the story's.
+void CloseRoads(unsigned long long roads, int choice, bool closed)
+{
+    int done = 0, missing = 0;
+    for (int n = 1; n <= MOST_ROADS; ++n) {
+        if (!(roads & ROAD(n))) continue;
+        char name[32];
+        snprintf(name, sizeof(name), "Spline_Disabler<%03d>", n);
+        void* place = ((void* (__thiscall*)(void*, const char*))(g_base + FIND_RVA))(g_base + WORLD_RVA, name);
+        if (!place) { ++missing; continue; }
+        ((void (__cdecl*)(void*, int, int))(g_base + CLOSE_RVA))(place, choice ? closed : StoryClosed(n), 0);
+        ++done;
+    }
+    Log("city: %d roads %s, %d not found", done, !choice ? "as in the story" : closed ? "closed" : "open", missing);
+}
+
 void Apply(int p, int choice)
 {
     const Part& part = PARTS[p];
@@ -153,6 +187,7 @@ void Apply(int p, int choice)
     // Out first, so that two of the same place are never there together.
     for (int i = 0; i < ZONES; ++i) if ((part.all & BIT(i)) && (before & BIT(i)) && !(want & BIT(i))) Swap(i, false);
     for (int i = 0; i < ZONES; ++i) if ((part.all & BIT(i)) && !(before & BIT(i)) && (want & BIT(i))) Swap(i, true);
+    if (part.roads) CloseRoads(part.roads, choice, (NowIn() & want) != 0);
     g_now[p] = choice;
     Log("city: %s: %s", part.shown.name, part.shown.choices[choice]);
 }
