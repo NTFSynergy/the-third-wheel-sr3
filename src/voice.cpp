@@ -22,8 +22,6 @@ static const unsigned IN_USE_RVA    = 0x007090A0 - BASE; // cdecl(number at P_VO
 static const unsigned HAS_LINE_RVA  = 0x00491EA0 - BASE; // cdecl(voice, line)
 static const unsigned PLAY_LINE_RVA = 0x00490990 - BASE; // cdecl(emitter, voice, line, out, delay, at any cost)
 
-static const unsigned BANKS_RVA = 0x0620F2E4 - BASE, LINES_LOCK_RVA = 0x06643A14 - BASE;
-static const unsigned LOCK_RVA = 0x00DA3820 - BASE, UNLOCK_RVA = 0x00DA3830 - BASE; // this = lock
 
 static const unsigned P_VOICE = 0x1C70, P_CUSTOMIZATION = 0x2088, C_VOICE = 0x10; // player, his customization
 static const unsigned O_HANDLE = 0x08;
@@ -142,44 +140,6 @@ static void LogLines(const char* who, unsigned voice)
     if (!text.empty() || !count) Log("voice lines of %s:%s", who, count ? text.c_str() : " none of the known ones");
 }
 
-// Every line of the voice in the loaded sounds, to find out the names of the others.
-// Banks: items at +0xD8, number +0xDC, loaded +0xE0. An item of type 3 has a table with
-// pairs of voice and line, chained through lists of numbers.
-static void LogAllLines(const char* who, unsigned voice)
-{
-    void* lock = g_base + LINES_LOCK_RVA;
-    std::set<unsigned> found;
-    ((void (__thiscall*)(void*))(g_base + LOCK_RVA))(lock);
-    for (int b = 0; b < 5; ++b) {
-        unsigned char* bank = At<unsigned char*>(g_base, BANKS_RVA + b * 4);
-        if (!bank || !bank[0xE0]) continue;
-        for (unsigned i = 0; i < At<unsigned>(bank, 0xDC) && i < 1000; ++i) {
-            unsigned char* item = At<unsigned char*>(bank, 0xD8) + i * 0x20;
-            unsigned char* table = At<int>(item, 0x10) == 3 ? At<unsigned char*>(item, 0) : nullptr;
-            if (!table || !table[0x1A]) continue;
-            const unsigned* keys = At<const unsigned*>(table, 0x08);
-            const unsigned short* next = At<const unsigned short*>(table, 0x0C);
-            const unsigned short* first = At<const unsigned short*>(table, 0x10);
-            int steps = 0;
-            for (unsigned n = 0; n < At<unsigned short>(table, 0x04); ++n)
-                for (unsigned at = first[n]; at != 0xFFFF && steps < 0xFFFF; at = next[at], ++steps) {
-                    if (keys[at * 2] == voice) found.insert(keys[at * 2 + 1]);
-                    else if (keys[at * 2 + 1] == voice) found.insert(keys[at * 2]);
-                }
-        }
-    }
-    ((void (__thiscall*)(void*))(g_base + UNLOCK_RVA))(lock);
-    Log("voice: all %d lines of %s", (int)found.size(), who);
-    std::string text;
-    for (unsigned line : found) {
-        char hash[12];
-        snprintf(hash, sizeof(hash), " %08X", line);
-        text += hash;
-        if (text.size() > 150) { Log("voice all:%s", text.c_str()); text.clear(); }
-    }
-    if (!text.empty()) Log("voice all:%s", text.c_str());
-}
-
 void StartVoice(unsigned char* exeBase)
 {
     g_base = exeBase;
@@ -220,7 +180,7 @@ void SetVoice(int index)
     if (!player || index < 0 || index >= COUNT) { Log("voice: no player"); return; }
     { std::lock_guard<std::mutex> guard(g_missingLock); g_missing.clear(); }
     static bool ownLogged = false;
-    if (!ownLogged) { ownLogged = true; LogLines("the player", InUse(player)); LogAllLines("the player", InUse(player)); }
+    if (!ownLogged) { ownLogged = true; LogLines("the player", InUse(player)); }
     g_wanted = index;
     Apply(player, "chosen");
     g_listAt = GetTickCount64() + 8000; // the game loads the sounds only now
@@ -238,7 +198,7 @@ void UpdateVoice(bool coop)
     static ULONGLONG last = 0;
     if (GetTickCount64() - last < 1000) return;
     last = GetTickCount64();
-    if (g_listAt && last > g_listAt) { g_listAt = 0; LogLines(VOICES[g_wanted].shown, g_given); LogAllLines(VOICES[g_wanted].shown, g_given); }
+    if (g_listAt && last > g_listAt) { g_listAt = 0; LogLines(VOICES[g_wanted].shown, g_given); }
     if (At<unsigned>(player, O_HANDLE) != g_player[0] || At<unsigned>(player, O_HANDLE + 4) != g_player[1])
         Apply(player, "new player");
     else if (InUse(player) != g_given)

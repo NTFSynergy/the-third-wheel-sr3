@@ -4,6 +4,7 @@
 #include <mutex>
 #include <string.h>
 #include "MinHook.h"
+#include "body.h"
 #include "bridge.h"
 #include "cheats.h"
 #include "suits.h"
@@ -262,6 +263,7 @@ static void Forget(const char* why)
 static void TakeOff(void* customization)
 {
     if (!g_worn) return;
+    WatchDeleted("own clothes after a suit");
     Call<void>(RESTORE_RVA, customization, (void*)g_own, g_ownCount, 0);
     Call<void>(SOUND_RVA);
     Forget("off, own clothes back");

@@ -1,6 +1,8 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
 #include <atomic>
+#include <math.h>
+#include <stdio.h>
 #include <string>
 #include <vector>
 #include "MinHook.h"
@@ -43,7 +45,6 @@ static const unsigned END_SET_RVA    = 0x0047D030 - BASE; // this = properties
 static const unsigned HOLD_RVA       = 0x009207C0 - BASE; // this = who wears it, (object, bone, -1, 0, 1)
 static const unsigned DELETE_RVA     = 0x00852DF0 - BASE; // cdecl(object, 0, 0)
 static const unsigned OBJECTS_RVA    = 0x05849CD0 - BASE;
-static const unsigned RIGS_RVA = 0x066E9F04 - BASE, RIG_COUNT_RVA = 0x066E9EFA - BASE, RIG_SIZE = 0x3A0, RIG_BONES = 0x14;
 static const unsigned P_FLAGS = 0x1D97, P_OWN_BODY = 0x1DA8; // own body: only while he has another one
 static const unsigned char F_CHANGED = 0x40;
 static const unsigned D_NAME = 0x08, D_HEADS = 0x60, D_HEAD_LIST = 0x64; // definition
@@ -56,7 +57,6 @@ static const unsigned P_DRAWN_HEAD = 0x120, P_MATERIALS[2] = { 0x164, 0x194 };
 static const unsigned P_BODY = 0xD24, B_MESH = 0x00, B_RIG = 0x14, BODY_MESH_BONES = 0x58;
 static const unsigned P_PERSON = 0xF0; // entry in the list of people
 static const unsigned P_AIM_BONES = 0x1004, AIM_BONE_SIZE = 0x60; // nine, from the spine to the eyes
-static const unsigned P_AIM = 0xED0, P_STANCE = 0x1CC4;
 // Arms and legs for holding weapons and handlebars: three bones each, then their number and
 // how much of it is applied. Read from the definition when a model is loaded.
 static const unsigned P_GRIPS = 0xE40, GRIP_SIZE = 0x14, G_SHARE = 0x0C;
@@ -75,12 +75,13 @@ static const unsigned NONE = 0xFFFFFFFF;
 static const struct { const char* shown; const char* name; } BODIES[] = {
     { "Your own", nullptr },
     { "Shaundi", "npc_Shaundi" }, { "Pierce", "npc_Pierce" }, { "Kinzie", "npc_Kinzie" }, { "Gat", "npc_Gat" },
-    { "Oleg", "npc_Oleg" }, { "Zimos", "npc_Zimos" }, { "Angel", "npc_Angel" }, { "Viola", "npc_Viola_saints" },
+    { "Zimos", "npc_Zimos" }, { "Angel", "npc_Angel" }, { "Viola", "npc_Viola_saints" },
     { "Josh Birk", "npc_Josh" }, { "Killbane", "npc_Killbane" }, { "Matt Miller", "npc_Matt_Miller" },
     { "Phillipe", "npc_Phillipe_Loren" }, { "Cyrus", "npc_Cyrus_Temple" }, { "Kia", "npc_Kia" },
     { "Mayor Reynolds", "npc_Mayor_Reynolds" }, { "Jane", "npc_jane_valderrama" }, { "Professor Genki", "npc_ped_genki" },
     { "CheapyD", "npc_CheapyD" }, { "Tammy", "npc_tami" }, { "Zombie Gat", "npc_Gat_zombie" },
 };
+// Not in the list: Oleg, as a brute he has other animations and cannot shoot.
 static const int COUNT = sizeof(BODIES) / sizeof(BODIES[0]);
 
 template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)p + offset); }
@@ -137,7 +138,6 @@ struct Head { unsigned rig, number, picture; void* drawn; void* materials[2]; };
 static Head     g_ownHead;
 static void*    g_ownDefinition = nullptr; // null while he is himself
 static unsigned g_headRig = NONE;
-static int      g_aimLines = 0;
 static void*    g_ownCloth = nullptr;
 static unsigned char g_ownExtras[EXTRAS_SIZE];
 struct Handle { unsigned v[2]; };
@@ -363,37 +363,6 @@ static void SetUpLimbs(unsigned char* player)
     Log("body: limbs set up, kind %X %X, missing:%s", kind, more, missing.empty() ? " none" : missing.c_str());
 }
 
-// Bones of a rig in the order of their numbers, for the log.
-static std::vector<std::string> BonesOf(void* body)
-{
-    std::vector<std::string> names;
-    const unsigned rig = body ? At<unsigned>(body, B_RIG) : NONE;
-    if (rig >= At<unsigned short>(g_base, RIG_COUNT_RVA)) return names;
-    void* bones = At<void*>(At<char*>(g_base, RIGS_RVA) + rig * RIG_SIZE, RIG_BONES);
-    const int count = bones ? At<int>(bones, 0x24) : 0;
-    for (int i = 0; i < count && i < 300; ++i) {
-        const char* name = At<const char*>(At<char*>(bones, 0x40) + i * 0x28, 0);
-        names.push_back(name ? name : "?");
-    }
-    return names;
-}
-
-static void CompareBones(unsigned char* player)
-{
-    const std::vector<std::string> own = BonesOf(At<void*>(player, P_OWN_BODY)), now = BonesOf(At<void*>(player, P_BODY));
-    std::string text;
-    int lines = 0;
-    const size_t most = own.size() > now.size() ? own.size() : now.size();
-    for (size_t i = 0; i < most && lines < 12; ++i) {
-        const std::string a = i < own.size() ? own[i] : "-", b = i < now.size() ? now[i] : "-";
-        if (_stricmp(a.c_str(), b.c_str()) == 0) continue;
-        text += " " + std::to_string(i) + ":" + a + "/" + b;
-        if (text.size() > 150) { Log("body: other bones (own/now)%s", text.c_str()); text.clear(); ++lines; }
-    }
-    if (!text.empty()) Log("body: other bones (own/now)%s", text.c_str());
-    Log("body: %d own bones, %d now", (int)own.size(), (int)now.size());
-}
-
 // Starts aiming afresh. Without it nothing can be fired after aiming once.
 static void FindAimBones(unsigned char* player)
 {
@@ -407,16 +376,60 @@ static void FindAimBones(unsigned char* player)
     Log("body: bones for aiming%s, before%s", text().c_str(), before.c_str());
 }
 
-// What happens to aiming, for the log.
-static void WatchAim(unsigned char* player)
+// People and cars around the player vanish when he gets his own body back. Who deletes them?
+// For the log: what goes within a few seconds after a change, and the calls that led there.
+typedef void (__cdecl* DeleteFn)(void* object, char, unsigned);
+static DeleteFn g_originalDelete = nullptr;
+static std::atomic<ULONGLONG> g_watchUntil(0);
+static std::atomic<int> g_gone(0);
+static const unsigned TYPES_RVA = 0x061EE7E0 - BASE, CODE_END_RVA = 0x01000000 - BASE;
+
+static std::string CallsOnStack(void** stack)
 {
-    static unsigned last[2];
-    const unsigned now[2] = { At<unsigned>(player, P_AIM), At<unsigned>(player, P_STANCE) };
-    if (!g_current || g_aimLines <= 0 || (now[0] == last[0] && now[1] == last[1])) return;
-    last[0] = now[0];
-    last[1] = now[1];
-    --g_aimLines;
-    Log("body: aiming %X, stance %X", now[0], now[1]);
+    std::string text;
+    void** const end = (void**)((NT_TIB*)NtCurrentTeb())->StackBase;
+    int found = 0;
+    for (int i = 0; i < 400 && stack + i < end && found < 10; ++i) {
+        const unsigned char* to = (const unsigned char*)stack[i];
+        if (to < g_base + 0x1010 || to >= g_base + CODE_END_RVA) continue;
+        if (to[-5] != 0xE8 && !(to[-2] == 0xFF && (to[-1] & 0xF8) == 0xD0)) continue; // not behind a call
+        char one[12];
+        snprintf(one, sizeof(one), " %08X", (unsigned)(to - g_base) + BASE);
+        text += one;
+        ++found;
+    }
+    return text;
+}
+
+static void __cdecl DeleteDetour(void* object, char a, unsigned b)
+{
+    if (object && GetTickCount64() < g_watchUntil) {
+        const unsigned char* type = At<const unsigned char*>(g_base, TYPES_RVA + At<unsigned char>(object, 0x34) * 4);
+        const bool human = type && (type[10] & 1), vehicle = type && (type[6] & 0x80);
+        if ((human || vehicle) && ++g_gone <= 12) {
+            unsigned char* player = GetCurrentPlayer();
+            const float* to = &At<float>(object, 0x40);
+            const float* from = player ? &At<float>(player, 0x40) : to;
+            const float x = to[0] - from[0], z = to[2] - from[2];
+            Log("gone: %s, %.0f m away, called from%s", human ? "person" : "vehicle", sqrtf(x * x + z * z),
+                CallsOnStack((void**)&object - 1).c_str());
+        }
+    }
+    g_originalDelete(object, a, b);
+}
+
+void WatchDeleted(const char* why)
+{
+    g_gone = 0;
+    Log("gone: watching for 5 s, %s", why);
+    g_watchUntil = GetTickCount64() + 5000;
+}
+
+static void ReportDeleted()
+{
+    if (!g_watchUntil || GetTickCount64() < g_watchUntil) return;
+    g_watchUntil = 0;
+    Log("gone: %d people and vehicles in 5 s", g_gone.exchange(0));
 }
 
 static void* __fastcall NewPlayerDetour(void* self, void* unused, void* person, int local)
@@ -434,6 +447,8 @@ void StartBody(unsigned char* exeBase)
     MH_STATUS s = MH_CreateHook(target, (void*)&NewPlayerDetour, (void**)&g_original);
     if (s == MH_OK) s = MH_EnableHook(target);
     Log("new player hook: %s", MH_StatusToString(s));
+    target = exeBase + DELETE_RVA; // only for the log
+    if (MH_CreateHook(target, (void*)&DeleteDetour, (void**)&g_originalDelete) == MH_OK) MH_EnableHook(target);
     if (s != MH_OK) TurnOff(Feature::Body, "A hook failed");
 }
 
@@ -457,6 +472,7 @@ static void Stop(const char* why)
 static void GiveBack(unsigned char* player)
 {
     Log("body: giving the own one back"); // first, in case it crashes
+    WatchDeleted("the own body");
     OwnParts(player);
     Log("body: head off");
     Call<void>(GIVE_BACK_RVA, (void*)player, 1);
@@ -472,6 +488,7 @@ static void Change(unsigned char* player, void* definition)
     unsigned hash = 0;
     ((unsigned* (__thiscall*)(unsigned*, const char*, int, int))(g_base + HASH_RVA))(&hash, name, 0, -1);
     Log("body: %s, mesh \"%s\", %d heads, changing", name, At<const char*>(definition, D_NAME), At<int>(definition, D_HEADS));
+    WatchDeleted("another body");
     if (g_ownDefinition) TakeOffAll(player); // of the person before; the change frees that body
     if (!(Call<unsigned>(CHANGE_RVA, (void*)player, hash, At<unsigned>(g_base, NO_HASH_RVA), 0) & 0xFF)) {
         Log("body: the game did not change it");
@@ -483,9 +500,7 @@ static void Change(unsigned char* player, void* definition)
     SetGrips(player, (unsigned char*)definition);
     PutOnExtras(player, (unsigned char*)definition);
     SetUpLimbs(player);
-    CompareBones(player);
     FindAimBones(player);
-    g_aimLines = 40;
     ReleaseLater(g_request); // of the body before, now gone
     g_request = g_next;
     g_next = NONE;
@@ -499,6 +514,7 @@ void UpdateBody(bool coop)
     unsigned char* player = GetCurrentPlayer();
     if (!g_base || !player) return;
     ReleaseOld();
+    ReportDeleted();
     if (g_newPlayer.exchange(false) && (g_current || g_chosen)) { // he was made again, with his own body
         g_ownDefinition = nullptr; // gone with the player before, the rig of the head too
         g_headRig = NONE;
@@ -514,7 +530,6 @@ void UpdateBody(bool coop)
         Stop("the game gave the own one back");
         return;
     }
-    WatchAim(player);
     if (coop) g_chosen = 0;
     const int chosen = g_chosen;
     if (chosen == g_current) {

@@ -15,3 +15,4 @@ void StartBody(unsigned char* exeBase);
 // Tick thread.
 void ChooseBody(int index);
 void UpdateBody(bool coop); // every tick, before UpdateSuits()
+void WatchDeleted(const char* why); // logs which people and vehicles go in the next seconds
