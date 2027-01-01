@@ -74,10 +74,15 @@ static int LogCrash(const EXCEPTION_POINTERS* info)
 
 extern "C" void __cdecl OnTick()
 {
+    LARGE_INTEGER from, to, second;
+    QueryPerformanceCounter(&from);
     __try {
         RunTickBridge((unsigned char*)g_base);
     } __except (LogCrash(GetExceptionInformation())) {
     }
+    QueryPerformanceCounter(&to);
+    QueryPerformanceFrequency(&second);
+    TickTook((unsigned)((to.QuadPart - from.QuadPart) * 1000000 / second.QuadPart));
 }
 
 // Preserves all registers and flags, in case the target takes register
@@ -102,6 +107,7 @@ static DWORD WINAPI Init(LPVOID)
     LoadSettings(); // how much to log
     if (!IsKnownGame((unsigned char*)g_base)) return 0;
 
+    StartCrashLog((unsigned char*)g_base);
     void* target = (void*)Rebase(VA_TICK);
     MH_STATUS s = MH_Initialize();
     if (s == MH_OK) s = MH_CreateHook(target, (LPVOID)&TickDetour, &g_originalTick);

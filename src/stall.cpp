@@ -106,8 +106,79 @@ static void Beat(Watched& w)
     w.thread = own;
 }
 
+// ---- Is it us? ----
+
+static std::atomic<unsigned> g_ours(0), g_oursWorst(0), g_ticks(0); // microseconds
+
+void TickTook(unsigned us)
+{
+    g_ours += us;
+    ++g_ticks;
+    if (us > g_oursWorst) g_oursWorst = us;
+}
+
+static void CountPicture() // render thread
+{
+    static const unsigned SPAN = 5000, SLOW = 40; // ms, pictures a second
+    static ULONGLONG start = 0, last = 0;
+    static unsigned pictures = 0, longest = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (last && now - last > longest) longest = (unsigned)(now - last);
+    last = now;
+    ++pictures;
+    if (now - start < SPAN) return;
+    const unsigned span = (unsigned)(now - start), ticks = g_ticks.exchange(0), ours = g_ours.exchange(0), worst = g_oursWorst.exchange(0);
+    const unsigned rate = (unsigned)(pictures * 1000ull / span);
+    if (start && span < SPAN * 2 && rate < SLOW)
+        Log("slow: %u pictures a second, longest %u ms; our part of a tick %.2f ms, longest %.2f ms, %u ticks", rate, longest,
+            ticks ? ours / 1000.0 / ticks : 0.0, worst / 1000.0, ticks);
+    start = now;
+    pictures = longest = 0;
+}
+
+// ---- Crashes anywhere ----
+
+// Comes before the handlers of everybody else, so the game may still deal with it.
+static LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
+{
+    static const int MOST = 20;
+    static std::atomic<void*> seen[MOST];
+    const EXCEPTION_RECORD& e = *info->ExceptionRecord;
+    if (e.ExceptionCode != EXCEPTION_ACCESS_VIOLATION && e.ExceptionCode != EXCEPTION_ILLEGAL_INSTRUCTION
+        && e.ExceptionCode != EXCEPTION_INT_DIVIDE_BY_ZERO && e.ExceptionCode != 0xC0000374) return EXCEPTION_CONTINUE_SEARCH; // the last: heap
+    for (int i = 0; ; ++i) { // each place once
+        if (i == MOST) return EXCEPTION_CONTINUE_SEARCH;
+        void* none = nullptr;
+        if (seen[i].compare_exchange_strong(none, e.ExceptionAddress)) break;
+        if (none == e.ExceptionAddress) return EXCEPTION_CONTINUE_SEARCH;
+    }
+    const size_t at = (size_t)e.ExceptionAddress;
+    HMODULE module = nullptr;
+    char name[MAX_PATH] = "?";
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)at, &module))
+        GetModuleFileNameA(module, name, MAX_PATH);
+    const char* file = strrchr(name, '\\');
+    void* const* stack = (void* const*)info->ContextRecord->Esp;
+    void* const* end = (void* const*)((NT_TIB*)NtCurrentTeb())->StackBase;
+    if (end - stack > 20000) end = stack + 20000;
+    Log("exception %08X in %s at %08X, data %08X, thread %u, called from%s", (unsigned)e.ExceptionCode, file ? file + 1 : name,
+        (unsigned)(at - (size_t)module + ((size_t)module == (size_t)g_base ? BASE : 0)),
+        e.NumberParameters > 1 ? (unsigned)e.ExceptionInformation[1] : 0, (unsigned)GetCurrentThreadId(), CallsOnStack(stack, end).c_str());
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void StartCrashLog(unsigned char* exeBase)
+{
+    g_base = exeBase;
+    AddVectoredExceptionHandler(1, &CrashHandler);
+}
+
 void StallTick() { Beat(g_tick); }
-void StallPicture() { Beat(g_picture); }
+void StallPicture()
+{
+    Beat(g_picture);
+    if (DetailedLog()) CountPicture();
+}
 
 void WatchStalls(const char* why)
 {
