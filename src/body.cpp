@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <atomic>
 #include <string>
+#include <vector>
 #include "MinHook.h"
 #include "body.h"
 #include "cheats.h"
@@ -26,6 +27,13 @@ static const unsigned AIM_SETUP_RVA  = 0x009B2220 - BASE; // cdecl(human, 1): fi
 static const unsigned NEW_RIG_RVA    = 0x004A8340 - BASE; // cdecl(rig of the head, of its mesh), number or -1
 static const unsigned FREE_RIG_RVA   = 0x004A83E0 - BASE; // cdecl(number)
 static const unsigned ATTACH_RIG_RVA = 0x004A8510 - BASE; // cdecl(number, number of the one it follows)
+static const unsigned FREE_MATERIAL_RVA = 0x00752720 - BASE; // cdecl(material)
+static const unsigned FIND_BONE_RVA  = 0x004A8260 - BASE; // cdecl(bones, name), number or -1
+static const unsigned BONE_PLACE_RVA = 0x004A8280 - BASE; // cdecl(bones, name)
+static const unsigned TWIST_RVA      = 0x004A8CE0 - BASE; // cdecl(rig, bone, other bone, its place, share)
+static const unsigned TWIST_BACK_RVA = 0x004A8C00 - BASE; // cdecl(rig, bone, place of the other, share)
+static const unsigned JOINT_RVA      = 0x004A8DB0 - BASE; // cdecl(rig, bone, place, place of the target)
+static const unsigned RIGS_RVA = 0x066E9F04 - BASE, RIG_COUNT_RVA = 0x066E9EFA - BASE, RIG_SIZE = 0x3A0, RIG_BONES = 0x14;
 static const unsigned P_FLAGS = 0x1D97, P_OWN_BODY = 0x1DA8; // own body: only while he has another one
 static const unsigned char F_CHANGED = 0x40;
 static const unsigned D_NAME = 0x08, D_HEADS = 0x60, D_HEAD_LIST = 0x64; // definition
@@ -33,7 +41,10 @@ static const unsigned D_NAME = 0x08, D_HEADS = 0x60, D_HEAD_LIST = 0x64; // defi
 // the rig P_HEAD_RIG, with the picture P_HEAD_PICTURE if there are several.
 static const unsigned P_DEFINITION = 0xF4, P_HEAD_RIG = 0x124, P_HEAD = 0x128, P_HEAD_PICTURE = 0x12C;
 static const unsigned HEAD_RIG = 0x1C, HEAD_MESH = 0x20, HEAD_PICTURES = 0x30, MESH_RIG = 0x4C;
-static const unsigned P_BODY = 0xD24, B_RIG = 0x14;
+// Made by the game while it draws the head: the drawn head itself, and its materials.
+static const unsigned P_DRAWN_HEAD = 0x120, P_MATERIALS[2] = { 0x164, 0x194 };
+static const unsigned P_BODY = 0xD24, B_MESH = 0x00, B_RIG = 0x14, BODY_MESH_BONES = 0x58;
+static const unsigned P_PERSON = 0xF0; // entry in the list of people
 static const unsigned P_AIM_BONES = 0x1004, AIM_BONE_SIZE = 0x60; // nine, from the spine to the eyes
 static const unsigned P_AIM = 0xED0, P_STANCE = 0x1CC4;
 static const unsigned NONE = 0xFFFFFFFF;
@@ -80,28 +91,41 @@ static void Release(unsigned& request)
     request = NONE;
 }
 
-struct Head { unsigned rig, number, picture; };
+struct Head { unsigned rig, number, picture; void* drawn; void* materials[2]; };
 static Head     g_ownHead;
 static void*    g_ownDefinition = nullptr; // null while he is himself
 static unsigned g_headRig = NONE;
 static int      g_aimLines = 0;
 
-static void FreeHeadRig()
+// The order is the game's. The drawn head uses the rig, so neither may be left behind.
+static void TakeOffHead(unsigned char* player)
 {
+    At<unsigned>(player, P_HEAD) = NONE;
+    At<unsigned>(player, P_HEAD_RIG) = NONE;
+    At<unsigned>(player, P_HEAD_PICTURE) = NONE;
     if (g_headRig != NONE) Call<void>(FREE_RIG_RVA, g_headRig);
     g_headRig = NONE;
+    void*& drawn = At<void*>(player, P_DRAWN_HEAD);
+    if (drawn) ((void (__thiscall*)(void*))(*(void***)drawn)[2])(drawn);
+    drawn = nullptr;
+    for (unsigned where : P_MATERIALS) {
+        void*& material = At<void*>(player, where);
+        if (material) Call<void>(FREE_MATERIAL_RVA, material);
+        material = nullptr;
+    }
 }
 
 static void OwnHead(unsigned char* player)
 {
     if (!g_ownDefinition) return;
-    At<unsigned>(player, P_HEAD) = NONE;
+    TakeOffHead(player);
     At<void*>(player, P_DEFINITION) = g_ownDefinition;
+    At<void*>(player, P_DRAWN_HEAD) = g_ownHead.drawn;
+    for (int i = 0; i < 2; ++i) At<void*>(player, P_MATERIALS[i]) = g_ownHead.materials[i];
     At<unsigned>(player, P_HEAD_RIG) = g_ownHead.rig;
     At<unsigned>(player, P_HEAD_PICTURE) = g_ownHead.picture;
     At<unsigned>(player, P_HEAD) = g_ownHead.number;
     g_ownDefinition = nullptr;
-    FreeHeadRig();
 }
 
 // As the game does it when somebody's model has been loaded.
@@ -109,13 +133,14 @@ static void PutOnHead(unsigned char* player, unsigned char* definition)
 {
     if (!g_ownDefinition) {
         g_ownDefinition = At<void*>(player, P_DEFINITION);
-        g_ownHead = { At<unsigned>(player, P_HEAD_RIG), At<unsigned>(player, P_HEAD), At<unsigned>(player, P_HEAD_PICTURE) };
-        Log("body: own head %d, rig %X, picture %d, %d in the list", (int)g_ownHead.number, g_ownHead.rig,
-            (int)g_ownHead.picture, At<int>(g_ownDefinition, D_HEADS));
+        g_ownHead = { At<unsigned>(player, P_HEAD_RIG), At<unsigned>(player, P_HEAD), At<unsigned>(player, P_HEAD_PICTURE),
+                      At<void*>(player, P_DRAWN_HEAD), { At<void*>(player, P_MATERIALS[0]), At<void*>(player, P_MATERIALS[1]) } };
+        At<void*>(player, P_DRAWN_HEAD) = nullptr;
+        for (unsigned where : P_MATERIALS) At<void*>(player, where) = nullptr;
+        Log("body: own head %d, rig %X, picture %d, %d in the list, drawn %p", (int)g_ownHead.number, g_ownHead.rig,
+            (int)g_ownHead.picture, At<int>(g_ownDefinition, D_HEADS), g_ownHead.drawn);
     }
-    At<unsigned>(player, P_HEAD) = NONE;
-    At<unsigned>(player, P_HEAD_RIG) = NONE;
-    FreeHeadRig();
+    TakeOffHead(player);
     At<void*>(player, P_DEFINITION) = definition;
     unsigned char* head = At<int>(definition, D_HEADS) > 0 ? At<unsigned char*>(definition, D_HEAD_LIST) : nullptr;
     void* rig = head ? At<void*>(head, HEAD_RIG) : nullptr;
@@ -132,7 +157,87 @@ static void PutOnHead(unsigned char* player, unsigned char* definition)
     Log("body: head on, rig %X, %d pictures", g_headRig, pictures);
 }
 
-// The bones for aiming are remembered by number, and another body has other numbers.
+// Helper bones of arms and legs that follow others, for example the forearm the hand. The
+// game sets them up when a person's model has been loaded, but not when it changes a body.
+static void SetUpLimbs(unsigned char* player)
+{
+    void* person = At<void*>(player, P_PERSON);
+    void* body = At<void*>(player, P_BODY);
+    void* mesh = body ? At<void*>(body, B_MESH) : nullptr;
+    void* bones = mesh ? At<void*>(mesh, BODY_MESH_BONES) : nullptr;
+    if (!person || !bones) { Log("body: no bones for the limbs"); return; }
+    const unsigned kind = At<unsigned short>(person, 0x48), more = At<unsigned short>(person, 0x4A);
+    if (kind & 0x401) { Log("body: limbs are left alone, kind %X %X", kind, more); return; }
+    const unsigned rig = At<unsigned>(body, B_RIG);
+    std::string missing;
+    const auto find = [&](const char* name) {
+        const int bone = Call<int>(FIND_BONE_RVA, bones, name);
+        if (bone == -1) missing += std::string(" ") + name;
+        return bone;
+    };
+    const auto place = [&](const char* name) { return Call<int>(BONE_PLACE_RVA, bones, name); };
+    const auto twist = [&](const char* bone, const char* other) {
+        Call<void>(TWIST_RVA, rig, find(bone), find(other), place(other), 0.5f);
+    };
+    const auto back = [&](const char* bone, const char* other, float share) {
+        Call<void>(TWIST_BACK_RVA, rig, find(bone), place(other), share);
+    };
+    const auto joint = [&](const char* bone, const char* other, const char* target) {
+        Call<void>(JOINT_RVA, rig, find(bone), place(other), place(target));
+    };
+    twist("l-foretwist1", "l-hand");
+    twist("r-foretwist1", "r-hand");
+    back("l-upperarmtwist2", "l-upperarmtwist1", -0.6f);
+    back("r-upperarmtwist2", "r-upperarmtwist1", -0.6f);
+    back("l-upperarmtwist3", "l-upperarmtwist1", -0.3f);
+    back("r-upperarmtwist3", "r-upperarmtwist1", -0.3f);
+    if (more & 0x800) {
+        twist("l-calftwist1", "l-foot");
+        twist("r-calftwist1", "r-foot");
+        back("l-thightwist1", "l-thigh", -1.0f);
+        back("r-thightwist1", "r-thigh", -1.0f);
+    }
+    if (more & 0x400) {
+        joint("l-elbow", "l-foretwist", "l_elbow_targeta");
+        joint("r-elbow", "r-foretwist", "r_elbow_targeta");
+        joint("l-knee", "l-calf", "l_knee_targeta");
+        joint("r-knee", "r-calf", "r_knee_targeta");
+    }
+    Log("body: limbs set up, kind %X %X, missing:%s", kind, more, missing.empty() ? " none" : missing.c_str());
+}
+
+// Bones of a rig in the order of their numbers, for the log.
+static std::vector<std::string> BonesOf(void* body)
+{
+    std::vector<std::string> names;
+    const unsigned rig = body ? At<unsigned>(body, B_RIG) : NONE;
+    if (rig >= At<unsigned short>(g_base, RIG_COUNT_RVA)) return names;
+    void* bones = At<void*>(At<char*>(g_base, RIGS_RVA) + rig * RIG_SIZE, RIG_BONES);
+    const int count = bones ? At<int>(bones, 0x24) : 0;
+    for (int i = 0; i < count && i < 300; ++i) {
+        const char* name = At<const char*>(At<char*>(bones, 0x40) + i * 0x28, 0);
+        names.push_back(name ? name : "?");
+    }
+    return names;
+}
+
+static void CompareBones(unsigned char* player)
+{
+    const std::vector<std::string> own = BonesOf(At<void*>(player, P_OWN_BODY)), now = BonesOf(At<void*>(player, P_BODY));
+    std::string text;
+    int lines = 0;
+    const size_t most = own.size() > now.size() ? own.size() : now.size();
+    for (size_t i = 0; i < most && lines < 12; ++i) {
+        const std::string a = i < own.size() ? own[i] : "-", b = i < now.size() ? now[i] : "-";
+        if (_stricmp(a.c_str(), b.c_str()) == 0) continue;
+        text += " " + std::to_string(i) + ":" + a + "/" + b;
+        if (text.size() > 150) { Log("body: other bones (own/now)%s", text.c_str()); text.clear(); ++lines; }
+    }
+    if (!text.empty()) Log("body: other bones (own/now)%s", text.c_str());
+    Log("body: %d own bones, %d now", (int)own.size(), (int)now.size());
+}
+
+// Starts aiming afresh. Without it nothing can be fired after aiming once.
 static void FindAimBones(unsigned char* player)
 {
     const auto text = [&] {
@@ -196,6 +301,7 @@ static void GiveBack(unsigned char* player)
 {
     Log("body: giving the own one back"); // first, in case it crashes
     OwnHead(player);
+    Log("body: head off");
     Call<void>(GIVE_BACK_RVA, (void*)player, 1);
     At<unsigned char>(player, P_FLAGS) &= ~F_CHANGED; // as the game does after it
     FindAimBones(player);
@@ -214,6 +320,8 @@ static void Change(unsigned char* player, void* definition)
         return;
     }
     PutOnHead(player, (unsigned char*)definition);
+    SetUpLimbs(player);
+    CompareBones(player);
     FindAimBones(player);
     g_aimLines = 40;
     Release(g_request); // of the body before, now gone

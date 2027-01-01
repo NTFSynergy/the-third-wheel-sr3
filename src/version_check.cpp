@@ -144,6 +144,12 @@ static const Probe PROBES[] = {
     { 0x009E2C41, CALL, 0x0073E450, BODY }, // the new body
     { 0x009E2E8F, CALL, 0x0073E380, BODY }, // give the own one back
     { 0x009507E7, CALL, 0x009B2220, BODY }, // bones for aiming
+    { 0x0095179B, CALL, 0x00752720, BODY }, // drop a material
+    { 0x009511B1, CALL, 0x004A8260, BODY }, // find a bone
+    { 0x009511CB, CALL, 0x004A8280, BODY }, // its place
+    { 0x009511E9, CALL, 0x004A8CE0, BODY }, // bones that follow others
+    { 0x00951263, CALL, 0x004A8C00, BODY },
+    { 0x0095145E, CALL, 0x004A8DB0, BODY },
     { 0x00950E18, CALL, 0x004A8340, BODY }, // rig of a head
     { 0x00950E2B, CALL, 0x004A8510, BODY }, // it follows the body
     { 0x009E3272, CALL, 0x00BBA400, BODY }, // request a model
