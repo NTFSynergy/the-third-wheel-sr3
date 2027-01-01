@@ -16,6 +16,7 @@
 #include "homies.h"
 #include "body.h"
 #include "city.h"
+#include "debris.h"
 #include "suits.h"
 #include "voice.h"
 #include "upgrades.h"
@@ -120,6 +121,7 @@ static DWORD WINAPI Init(LPVOID)
         StartTimerHooks((unsigned char*)g_base);
         StartProtectHooks((unsigned char*)g_base);
         StartWorldHooks((unsigned char*)g_base);
+        StartDebris((unsigned char*)g_base);
         StartWeaponHook((unsigned char*)g_base);
         StartUpgradeHook((unsigned char*)g_base);
         StartHomies((unsigned char*)g_base);
