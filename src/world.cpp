@@ -51,6 +51,21 @@ static Held<unsigned char> g_patrols[] = {
 };
 static bool g_suspended = false;
 
+// From one mission until the end of the story everybody hates the Saints, and some of the
+// passers-by attack. Whoever wants to know asks this, so the story itself is not touched.
+static const unsigned HATED_RVA = 0x00701830 - BASE;
+typedef unsigned (__cdecl *HatedFn)();
+static HatedFn g_originalHated = nullptr;
+static bool g_neverHated = false;
+
+static unsigned __cdecl HatedDetour() { return g_neverHated && !g_suspended ? 0 : g_originalHated(); }
+
+void NeverHated(bool on)
+{
+    g_neverHated = on;
+    Log("hated by passers-by: %s", on ? "never" : "as in the story");
+}
+
 static unsigned __cdecl WantedCarsDetour(void* zone)
 {
     const unsigned n = g_originalWantedCars(zone);
@@ -74,6 +89,7 @@ static void Hook(const char* name, void* target, void* detour, void** original)
 void StartWorldHooks(unsigned char* exeBase)
 {
     if (!Works(Feature::World)) return;
+    Hook("hated", exeBase + HATED_RVA, (void*)&HatedDetour, (void**)&g_originalHated);
     Hook("traffic", exeBase + WANTED_CARS_RVA, (void*)&WantedCarsDetour, (void**)&g_originalWantedCars);
     Hook("pedestrians", exeBase + WANTED_PEDS_RVA, (void*)&WantedPedsDetour, (void**)&g_originalWantedPeds);
 }

@@ -1,6 +1,7 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
 #include <atomic>
+#include <string>
 #include "MinHook.h"
 #include "body.h"
 #include "cheats.h"
@@ -21,9 +22,20 @@ static const unsigned HASH_RVA       = 0x00DA2A90 - BASE; // this = result, (tex
 static const unsigned IN_VEHICLE_RVA = 0x009B85A0 - BASE; // cdecl(human)
 static const unsigned IS_DEAD_RVA    = 0x0096E960 - BASE; // cdecl(human)
 static const unsigned NO_HASH_RVA    = 0x05ED21E4 - BASE; // hash of nothing = the person's usual animations
+static const unsigned AIM_SETUP_RVA  = 0x009B2220 - BASE; // cdecl(human, 1): finds the bones for aiming
+static const unsigned NEW_RIG_RVA    = 0x004A8340 - BASE; // cdecl(rig of the head, of its mesh), number or -1
+static const unsigned FREE_RIG_RVA   = 0x004A83E0 - BASE; // cdecl(number)
+static const unsigned ATTACH_RIG_RVA = 0x004A8510 - BASE; // cdecl(number, number of the one it follows)
 static const unsigned P_FLAGS = 0x1D97, P_OWN_BODY = 0x1DA8; // own body: only while he has another one
 static const unsigned char F_CHANGED = 0x40;
-static const unsigned D_NAME = 0x08, D_HEADS = 0x60; // definition
+static const unsigned D_NAME = 0x08, D_HEADS = 0x60, D_HEAD_LIST = 0x64; // definition
+// The head is a model of its own. The game draws number P_HEAD of his definition, moved by
+// the rig P_HEAD_RIG, with the picture P_HEAD_PICTURE if there are several.
+static const unsigned P_DEFINITION = 0xF4, P_HEAD_RIG = 0x124, P_HEAD = 0x128, P_HEAD_PICTURE = 0x12C;
+static const unsigned HEAD_RIG = 0x1C, HEAD_MESH = 0x20, HEAD_PICTURES = 0x30, MESH_RIG = 0x4C;
+static const unsigned P_BODY = 0xD24, B_RIG = 0x14;
+static const unsigned P_AIM_BONES = 0x1004, AIM_BONE_SIZE = 0x60; // nine, from the spine to the eyes
+static const unsigned P_AIM = 0xED0, P_STANCE = 0x1CC4;
 static const unsigned NONE = 0xFFFFFFFF;
 
 static const struct { const char* shown; const char* name; } BODIES[] = {
@@ -68,6 +80,83 @@ static void Release(unsigned& request)
     request = NONE;
 }
 
+struct Head { unsigned rig, number, picture; };
+static Head     g_ownHead;
+static void*    g_ownDefinition = nullptr; // null while he is himself
+static unsigned g_headRig = NONE;
+static int      g_aimLines = 0;
+
+static void FreeHeadRig()
+{
+    if (g_headRig != NONE) Call<void>(FREE_RIG_RVA, g_headRig);
+    g_headRig = NONE;
+}
+
+static void OwnHead(unsigned char* player)
+{
+    if (!g_ownDefinition) return;
+    At<unsigned>(player, P_HEAD) = NONE;
+    At<void*>(player, P_DEFINITION) = g_ownDefinition;
+    At<unsigned>(player, P_HEAD_RIG) = g_ownHead.rig;
+    At<unsigned>(player, P_HEAD_PICTURE) = g_ownHead.picture;
+    At<unsigned>(player, P_HEAD) = g_ownHead.number;
+    g_ownDefinition = nullptr;
+    FreeHeadRig();
+}
+
+// As the game does it when somebody's model has been loaded.
+static void PutOnHead(unsigned char* player, unsigned char* definition)
+{
+    if (!g_ownDefinition) {
+        g_ownDefinition = At<void*>(player, P_DEFINITION);
+        g_ownHead = { At<unsigned>(player, P_HEAD_RIG), At<unsigned>(player, P_HEAD), At<unsigned>(player, P_HEAD_PICTURE) };
+        Log("body: own head %d, rig %X, picture %d, %d in the list", (int)g_ownHead.number, g_ownHead.rig,
+            (int)g_ownHead.picture, At<int>(g_ownDefinition, D_HEADS));
+    }
+    At<unsigned>(player, P_HEAD) = NONE;
+    At<unsigned>(player, P_HEAD_RIG) = NONE;
+    FreeHeadRig();
+    At<void*>(player, P_DEFINITION) = definition;
+    unsigned char* head = At<int>(definition, D_HEADS) > 0 ? At<unsigned char*>(definition, D_HEAD_LIST) : nullptr;
+    void* rig = head ? At<void*>(head, HEAD_RIG) : nullptr;
+    void* mesh = head ? At<void*>(head, HEAD_MESH) : nullptr;
+    void* body = At<void*>(player, P_BODY);
+    if (!rig || !mesh || !body) { Log("body: no head, rig %p, mesh %p", rig, mesh); return; }
+    g_headRig = Call<unsigned>(NEW_RIG_RVA, rig, At<void*>(mesh, MESH_RIG));
+    if (g_headRig == NONE) { Log("body: the game has no room for the head"); return; }
+    Call<void>(ATTACH_RIG_RVA, g_headRig, At<unsigned>(body, B_RIG));
+    const int pictures = At<int>(head, HEAD_PICTURES);
+    At<unsigned>(player, P_HEAD_RIG) = g_headRig;
+    At<unsigned>(player, P_HEAD_PICTURE) = pictures > 0 ? 0 : NONE;
+    At<unsigned>(player, P_HEAD) = 0;
+    Log("body: head on, rig %X, %d pictures", g_headRig, pictures);
+}
+
+// The bones for aiming are remembered by number, and another body has other numbers.
+static void FindAimBones(unsigned char* player)
+{
+    const auto text = [&] {
+        std::string s;
+        for (int i = 0; i < 9; ++i) s += " " + std::to_string(At<int>(player, P_AIM_BONES + i * AIM_BONE_SIZE));
+        return s;
+    };
+    const std::string before = text();
+    Call<void>(AIM_SETUP_RVA, (void*)player, 1);
+    Log("body: bones for aiming%s, before%s", text().c_str(), before.c_str());
+}
+
+// What happens to aiming, for the log.
+static void WatchAim(unsigned char* player)
+{
+    static unsigned last[2];
+    const unsigned now[2] = { At<unsigned>(player, P_AIM), At<unsigned>(player, P_STANCE) };
+    if (!g_current || g_aimLines <= 0 || (now[0] == last[0] && now[1] == last[1])) return;
+    last[0] = now[0];
+    last[1] = now[1];
+    --g_aimLines;
+    Log("body: aiming %X, stance %X", now[0], now[1]);
+}
+
 static void* __fastcall NewPlayerDetour(void* self, void* unused, void* person, int local)
 {
     SuitsNewPlayer();
@@ -106,8 +195,10 @@ static void Stop(const char* why)
 static void GiveBack(unsigned char* player)
 {
     Log("body: giving the own one back"); // first, in case it crashes
+    OwnHead(player);
     Call<void>(GIVE_BACK_RVA, (void*)player, 1);
     At<unsigned char>(player, P_FLAGS) &= ~F_CHANGED; // as the game does after it
+    FindAimBones(player);
     g_current = g_chosen = 0;
     Stop("own one");
 }
@@ -122,6 +213,9 @@ static void Change(unsigned char* player, void* definition)
         Stop("the game did not change it");
         return;
     }
+    PutOnHead(player, (unsigned char*)definition);
+    FindAimBones(player);
+    g_aimLines = 40;
     Release(g_request); // of the body before, now gone
     g_request = g_next;
     g_next = NONE;
@@ -135,15 +229,20 @@ void UpdateBody(bool coop)
     unsigned char* player = GetCurrentPlayer();
     if (!g_base || !player) return;
     if (g_newPlayer.exchange(false) && (g_current || g_chosen)) { // he was made again, with his own body
+        g_ownDefinition = nullptr; // gone with the player before, the rig of the head too
+        g_headRig = NONE;
         g_current = g_chosen = 0;
         Stop("own one after a load");
         return;
     }
     if (g_current && !At<void*>(player, P_OWN_BODY)) {
+        OwnHead(player);
+        FindAimBones(player);
         g_current = g_chosen = 0;
         Stop("the game gave the own one back");
         return;
     }
+    WatchAim(player);
     if (coop) g_chosen = 0;
     const int chosen = g_chosen;
     if (chosen == g_current) {

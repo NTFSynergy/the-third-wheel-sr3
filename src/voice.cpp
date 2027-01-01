@@ -63,12 +63,14 @@ static const char* const LINES[] = {
     "voc_startled", "voc_cough", "voc_vomit", "voc_nut_shot", "voc_struggling", "voc_zombie",
     "skydive_pain", "skydive_death", "skydive_fall", "observe_female",
     "threat_alert_solo_attack", "threat_alert_group_attack", "threat_damage_received",
+    "threat_fleeing_enemy", "observe_enemy_tank", "observe_enemy_helicopter",
+    "combat_congratulate_player", "combat_congratulate_self",
 };
 // Taunts and compliments only exist for the player's own voices. These come closest. One
 // of the first few that the voice has is used, the rest only if it has none of them.
-static const struct { unsigned line; int first; const char* instead[5]; } SUBSTITUTES[] = {
-    { 0xD6013FA2, 3, { "threat_alert_solo_attack", "threat_alert_group_attack", "threat_damage_received", "voc_cheer", "voc_laugh" } },
-    { 0x7BCD82FD, 2, { "voc_laugh", "voc_cheer", "observe_female", "voc_startled", "voc_pain" } },
+static const struct { unsigned line; int first; const char* instead[6]; } SUBSTITUTES[] = {
+    { 0xD6013FA2, 4, { "combat_congratulate_self", "threat_fleeing_enemy", "threat_alert_solo_attack", "threat_alert_group_attack", "threat_damage_received", "voc_laugh" } },
+    { 0x7BCD82FD, 2, { "combat_congratulate_player", "voc_laugh", "voc_cheer", "observe_female", "voc_startled", "voc_pain" } },
 };
 
 static unsigned Hash(const char* name, const char* end = "") // FNV-1 of the small letters, as in the game
@@ -92,9 +94,9 @@ static unsigned Instead(unsigned voice, unsigned line) // 0 if there is nothing
 {
     for (const auto& s : SUBSTITUTES) {
         if (s.line != line) continue;
-        unsigned good[5];
+        unsigned good[6];
         int count = 0;
-        for (int i = 0; i < 5 && (i < s.first || !count); ++i)
+        for (int i = 0; i < 6 && (i < s.first || !count); ++i)
             if (Has(voice, Hash(s.instead[i]))) good[count++] = Hash(s.instead[i]);
         if (count) return good[GetTickCount64() / 16 % count];
     }

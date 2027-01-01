@@ -22,6 +22,7 @@ enum class Command {
     DualWield,      // i = Bought
     Nitrous, NoRagdoll,            // i = Bought
     CollectibleFinder,             // i = 0 or 1
+    NeverHated,                    // i = 0 or 1
     GoToCollectible,               // i = kind, 0 = any
     RespectGain,                   // f = factor
     RespectLevel,                  // i = level from 1

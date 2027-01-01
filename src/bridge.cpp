@@ -60,7 +60,7 @@ static Feature Needs(Command c)
     case Command::SetNotoriety: return Feature::Notoriety;
     case Command::FreezeTimersOn: case Command::FreezeTimersOff: return Feature::Timers;
     case Command::ProtectAlliesOn: case Command::ProtectAlliesOff: return Feature::Allies;
-    case Command::World: case Command::StepTimeStage: return Feature::World;
+    case Command::World: case Command::StepTimeStage: case Command::NeverHated: return Feature::World;
     case Command::Vehicle: return Feature::Driving;
     case Command::Weapon: return Feature::FireRate;
     case Command::RefillAmmo: case Command::GiveWeapon: return Feature::Armory;
@@ -117,6 +117,7 @@ static void Execute(const Request& r, unsigned char* base)
     case Command::Nitrous:      SetUpgrade(UpgradeSetting::Nitrous, (Bought)r.i); break;
     case Command::NoRagdoll:    SetUpgrade(UpgradeSetting::NoRagdoll, (Bought)r.i); break;
     case Command::CollectibleFinder: SetCollectibleFinder(r.i != 0); break;
+    case Command::NeverHated: NeverHated(r.i != 0); break;
     case Command::GoToCollectible:   GoToCollectible(r.i); break;
     case Command::RespectGain:  SetRespectGain(r.f); break;
     case Command::RespectLevel: SetRespectLevel(r.i); break;

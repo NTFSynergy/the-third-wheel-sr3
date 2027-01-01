@@ -56,6 +56,7 @@ static const Probe PROBES[] = {
     { 0x00A62547, CALL, 0x00ABAC20, DRIVING }, // engine power
     { 0x009CF9A0, CALL, 0x00941300, FIRE_RATE }, // current weapon, in the code that fires
     { 0x009D08B8, CALL, 0x009BC6C0, FIRE_RATE }, // heat after a shot, there too
+    { 0x00519CB3, CALL, 0x00701830, WORLD }, // is he hated
     { 0x0090D9D3, CALL, 0x0090F900, WORLD }, // wanted cars
     { 0x0090BA86, CALL, 0x0090F680, WORLD }, // wanted pedestrians
     { 0x007ECAA8, CALL, 0x007EA000, TIMERS }, // set timer
@@ -142,6 +143,9 @@ static const Probe PROBES[] = {
     { 0x009E2C17, CALL, 0x00DA2A90, BODY }, // hash of a name
     { 0x009E2C41, CALL, 0x0073E450, BODY }, // the new body
     { 0x009E2E8F, CALL, 0x0073E380, BODY }, // give the own one back
+    { 0x009507E7, CALL, 0x009B2220, BODY }, // bones for aiming
+    { 0x00950E18, CALL, 0x004A8340, BODY }, // rig of a head
+    { 0x00950E2B, CALL, 0x004A8510, BODY }, // it follows the body
     { 0x009E3272, CALL, 0x00BBA400, BODY }, // request a model
     { 0x009E324E, CALL, 0x00BBA530, BODY }, // release it
     { 0x005198DA, CALL, 0x009B85A0, BODY }, // is he in a vehicle

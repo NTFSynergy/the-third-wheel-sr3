@@ -262,6 +262,7 @@ static struct {
     bool cool = false; // weapons
     int  dual = 0, nitrous = 0, ragdoll = 0; // Bought
     bool finder = false;
+    int  neverHated = 0;
     int  gain = 0;                // index in GAINS
     int  rate = 0;                // index in RATE; not remembered
     bool glass = false, noFlip = false, tyres = false;
@@ -302,6 +303,7 @@ static Settings Current()
     s.nitrous = M.nitrous;
     s.noRagdoll = M.ragdoll;
     s.finder = M.finder;
+    s.neverHated = M.neverHated != 0;
     s.respectGain = GAINS[M.gain];
     s.bulletproofGlass = M.glass;
     s.noFlipping = M.noFlip;
@@ -334,6 +336,7 @@ void StartMenu()
     if (s.dualWield) { M.dual = s.dualWield; PostCommand(Command::DualWield, M.dual); }
     if (s.nitrous) { M.nitrous = s.nitrous; PostCommand(Command::Nitrous, M.nitrous); }
     if (s.noRagdoll) { M.ragdoll = s.noRagdoll; PostCommand(Command::NoRagdoll, M.ragdoll); }
+    if (s.neverHated) { M.neverHated = 1; PostCommand(Command::NeverHated, 1); }
     if (s.finder) { M.finder = true; PostCommand(Command::CollectibleFinder, 1); }
     for (int i = 1; i < 6; ++i)
         if (s.respectGain == GAINS[i]) { M.gain = i; PostCommand(Command::RespectGain, 0, GAINS[i]); }
@@ -712,6 +715,12 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
     static const char* const PEDS[] = { "Normal", "Zombies", "Mascots", "Pimps and hos" };
     static int peds = 0;
     if (Choice("Pedestrian type", peds, PEDS, 4, "Only for those who appear from now on")) PostCommand(Command::PedType, peds);
+    {
+        const Need need(Feature::World);
+        static const char* const HATE[] = { "As in the story", "Never" };
+        if (Choice("Passers-by hate you", M.neverHated, HATE, 2, "Late in the story some attack you. Never: the story itself stays as it is"))
+            PostCommand(Command::NeverHated, M.neverHated);
+    }
     static const char* const CROWD_NAMES[] = { "Normal", "x1.5", "x2", "x3", "None", "Half" };
     static const float CROWD[] = { 1.0f, 1.5f, 2.0f, 3.0f, 0.0f, 0.5f };
     Factor("Crowd size", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, 6, "The game stops at 150 people in all");
