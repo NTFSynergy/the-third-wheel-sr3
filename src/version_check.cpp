@@ -22,7 +22,7 @@ enum : unsigned { // what stops working when the instruction is another one
     BODY = 1u << (int)Feature::Body,
 };
 static const unsigned char CALL = 0xE8; // relative
-static const unsigned char PUSH = 0x68, LOAD_AL = 0xA0, LOAD_EAX = 0xA1, STORE_AL = 0xA2, STORE_EAX = 0xA3,
+static const unsigned char PUSH = 0x68, LOAD_AL = 0xA0, LOAD_EAX = 0xA1, STORE_AL = 0xA2,
                            SET_EAX = 0xB8, FLOAT_1 = 0x0D, // xmm1
                            SET_ECX = 0xB9, SET_ESI = 0xBE, SET_EDI = 0xBF;
 static const Probe PROBES[] = {
@@ -121,6 +121,8 @@ static const Probe PROBES[] = {
     { 0x007E5430, LOAD_EAX, 0x056B4CD8, HOMIES }, // of those in the first list
     { 0x007E4F05, SET_EDI, 0x056B7700, HOMIES }, // second list
     { 0x00A41999, CALL, 0x007090D0, VOICE }, // id of a voice
+    { 0x00496658, CALL, 0x00DA3820, VOICE }, // the lock of the lines
+    { 0x004966AE, CALL, 0x00DA3830, VOICE },
     { 0x00A419AC, CALL, 0x0094D530, VOICE }, // give it
     { 0x00836359, CALL, 0x00831170, VOICE }, // the voice chosen for the character
     { 0x00641FB3, CALL, 0x007090A0, VOICE }, // id of the voice in use
@@ -136,9 +138,13 @@ static const Probe PROBES[] = {
     { 0x00822311, CALL, 0x009EFF90, SUITS }, // clothes still loading
     { 0x00820350, LOAD_EAX, 0x056E2F08, SUITS }, // number of pieces of clothing
     { 0x009E1537, CALL, 0x009DDB90, BODY }, // what a new player is made from
-    { 0x009DBCBC, CALL, 0x00DB4150, BODY }, // load a model and wait
-    { 0x009DBCD5, CALL, 0x00753330, BODY }, // its mesh
-    { 0x009D975A, STORE_EAX, 0x05A42388, BODY }, // the player's entry in the list of people
+    { 0x009E2B4C, CALL, 0x00BB75D0, BODY }, // change the player's body: is the model loaded
+    { 0x009E2C17, CALL, 0x00DA2A90, BODY }, // hash of a name
+    { 0x009E2C41, CALL, 0x0073E450, BODY }, // the new body
+    { 0x009E2E8F, CALL, 0x0073E380, BODY }, // give the own one back
+    { 0x009E3272, CALL, 0x00BBA400, BODY }, // request a model
+    { 0x009E324E, CALL, 0x00BBA530, BODY }, // release it
+    { 0x005198DA, CALL, 0x009B85A0, BODY }, // is he in a vehicle
     { 0x005FE1F4, CALL, 0x005FD3A0, DUAL_WIELD }, // weapon in hand
     { 0x0071A5F0, LOAD_EAX, 0x04929CD4, UPGRADES }, // the entry of nitrous
     { 0x009DCF48, LOAD_AL, 0x05A423BB, UPGRADES }, // no ragdoll

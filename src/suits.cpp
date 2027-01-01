@@ -84,6 +84,18 @@ static bool StillOn(void* customization) { return g_worn && InSuitSlot(customiza
 
 void Undress() { std::lock_guard<std::recursive_mutex> guard(g_ownLock); g_undress = true; }
 
+bool IsBare() { std::lock_guard<std::recursive_mutex> guard(g_ownLock); return g_bare; }
+
+void Dress()
+{
+    std::lock_guard<std::recursive_mutex> guard(g_ownLock);
+    g_undress = false;
+    if (!g_bare) return;
+    g_bare = false;
+    Log("clothes: %d pieces back on", g_ownCount);
+    Call<void>(RESTORE_RVA, g_customization, (void*)g_own, g_ownCount, 0);
+}
+
 void SuitsNewPlayer()
 {
     std::lock_guard<std::recursive_mutex> guard(g_ownLock);

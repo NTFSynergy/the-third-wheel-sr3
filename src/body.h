@@ -1,14 +1,14 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #pragma once
 
-// Play with the body of somebody else. The game makes the player anew on every load, from
-// one entry in its list of characters, so a change comes with the next load.
+// Play with the body of somebody else. The game can change the player's body while he
+// plays: it keeps the own one and has a function to give it back.
 
 // Any thread. 0 is the player's own body.
 int         BodyCount();
 const char* BodyName(int index);
-int         ChosenBody(); // for the next load
-int         CurrentBody();
+int         ChosenBody();
+int         CurrentBody(); // differs from the chosen one while the model loads
 
 void StartBody(unsigned char* exeBase);
 

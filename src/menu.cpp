@@ -535,7 +535,7 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
         for (int i = 0; i < BodyCount(); ++i) names.push_back(BodyName(i));
         const bool waits = ChosenBody() != CurrentBody();
         if (Choice("Play as", body, names.data(), (int)names.size(),
-                   waits ? "Load a save now to change" : "Experimental, may crash: use a separate save. Changes when you load")) {
+                   waits ? "Changing, get out of the vehicle if you are in one" : "Experimental, may crash: use a separate save. Without your clothes, off after a load")) {
             chosen = ImGui::GetTime();
             PostCommand(Command::Body, body);
         }

@@ -3,7 +3,6 @@
 #include <atomic>
 #include "MinHook.h"
 #include "body.h"
-#include "bridge.h"
 #include "cheats.h"
 #include "homies.h"
 #include "suits.h"
@@ -13,11 +12,19 @@ void Log(const char* fmt, ...); // main.cpp
 
 static const unsigned BASE = 0x00400000;
 static const unsigned NEW_PLAYER_RVA = 0x009DDB90 - BASE; // this = what he is made from, (person or null, local)
-static const unsigned LOAD_RVA       = 0x00DB4150 - BASE; // cdecl(container), waits until it is loaded
-static const unsigned FIND_MESH_RVA  = 0x00753330 - BASE; // cdecl(name, container)
-static const unsigned PERSON_RVA     = 0x05A42388 - BASE, MESH_RVA = 0x05A4238C - BASE; // the player is made from these
-static const unsigned C_DEFINITION = 0x08;                 // person
-static const unsigned D_NAME = 0x08, D_CONTAINER = 0xD8;   // definition; the mesh is found by both
+static const unsigned CHANGE_RVA     = 0x009E2AD0 - BASE; // cdecl(player, hash of the person, hash of the animations, tell co-op)
+static const unsigned GIVE_BACK_RVA  = 0x009E2E00 - BASE; // cdecl(player, 1)
+static const unsigned REQUEST_RVA    = 0x00BBA400 - BASE; // cdecl(out request, name, definition, priority)
+static const unsigned RELEASE_RVA    = 0x00BBA530 - BASE; // cdecl(request)
+static const unsigned IS_LOADED_RVA  = 0x00BB75D0 - BASE; // cdecl(definition)
+static const unsigned HASH_RVA       = 0x00DA2A90 - BASE; // this = result, (text, 0, -1)
+static const unsigned IN_VEHICLE_RVA = 0x009B85A0 - BASE; // cdecl(human)
+static const unsigned IS_DEAD_RVA    = 0x0096E960 - BASE; // cdecl(human)
+static const unsigned NO_HASH_RVA    = 0x05ED21E4 - BASE; // hash of nothing = the person's usual animations
+static const unsigned P_FLAGS = 0x1D97, P_OWN_BODY = 0x1DA8; // own body: only while he has another one
+static const unsigned char F_CHANGED = 0x40;
+static const unsigned D_NAME = 0x08, D_HEADS = 0x60; // definition
+static const unsigned NONE = 0xFFFFFFFF;
 
 static const struct { const char* shown; const char* name; } BODIES[] = {
     { "Your own", nullptr },
@@ -32,69 +39,39 @@ static const int COUNT = sizeof(BODIES) / sizeof(BODIES[0]);
 
 template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)p + offset); }
 
+static unsigned char* g_base = nullptr;
+
+template <class R, class... A> static R Call(unsigned rva, A... args)
+{
+    return ((R (__cdecl*)(A...))(g_base + rva))(args...);
+}
+
 typedef void* (__fastcall* NewPlayerFn)(void* self, void* unused, void* person, int local);
 static NewPlayerFn g_original = nullptr;
-static unsigned char* g_base = nullptr;
-static std::atomic<int> g_chosen(0), g_current(0);
+static std::atomic<int>  g_chosen(0), g_current(0);
+static std::atomic<bool> g_newPlayer(false);
 
-// The player's entry as the game has it.
-static void*    g_changed = nullptr; // his definition while it is changed
-static void*    g_ownName = nullptr;
-static unsigned g_ownContainer = 0;
-static void*    g_ownMesh = nullptr;
-static bool     g_undress = false;
+// The game keeps a model while somebody has a request for it.
+static unsigned  g_request = NONE;  // for the body he has
+static unsigned  g_next = NONE;     // for the chosen one
+static int       g_nextBody = 0;
+static ULONGLONG g_since = 0;
 
 int BodyCount() { return COUNT; }
 const char* BodyName(int index) { return index >= 0 && index < COUNT ? BODIES[index].shown : ""; }
 int ChosenBody() { return g_chosen; }
 int CurrentBody() { return g_current; }
 
-static void PutBack()
+static void Release(unsigned& request)
 {
-    if (!g_changed) return;
-    At<void*>(g_changed, D_NAME) = g_ownName;
-    At<unsigned>(g_changed, D_CONTAINER) = g_ownContainer;
-    At<void*>(g_base, MESH_RVA) = g_ownMesh;
-    g_changed = nullptr;
-}
-
-// Only the mesh comes from the other one. Health, movement and the rest stay the player's.
-static bool Change(int index)
-{
-    void* person = At<void*>(g_base, PERSON_RVA);
-    void* own = person ? At<void*>(person, C_DEFINITION) : nullptr;
-    void* other = DefinitionOf(BODIES[index].name);
-    if (!own || !other || own == other) { Log("body: %s is not in the game's list", BODIES[index].name); return false; }
-    const unsigned container = At<unsigned>(other, D_CONTAINER);
-    Log("body: %s, mesh \"%s\" instead of \"%s\", loading", BODIES[index].name, At<const char*>(other, D_NAME),
-        At<const char*>(own, D_NAME)); // first, in case it crashes
-    if (!container || !(((unsigned (__cdecl*)(unsigned))(g_base + LOAD_RVA))(container) & 0xFF)) {
-        Log("body: the game could not load it");
-        return false;
-    }
-    void* mesh = ((void* (__cdecl*)(void*, unsigned))(g_base + FIND_MESH_RVA))(At<void*>(other, D_NAME), container);
-    if (!mesh) { Log("body: no mesh in it"); return false; }
-    g_changed = own;
-    g_ownName = At<void*>(own, D_NAME);
-    g_ownContainer = At<unsigned>(own, D_CONTAINER);
-    g_ownMesh = At<void*>(g_base, MESH_RVA);
-    At<void*>(own, D_NAME) = At<void*>(other, D_NAME);
-    At<unsigned>(own, D_CONTAINER) = container;
-    At<void*>(g_base, MESH_RVA) = mesh;
-    Log("body: mesh %p for the new player", mesh);
-    return true;
+    if (request != NONE) Call<void>(RELEASE_RVA, &request);
+    request = NONE;
 }
 
 static void* __fastcall NewPlayerDetour(void* self, void* unused, void* person, int local)
 {
-    if (!person) { // null = the usual player
-        PutBack();
-        SuitsNewPlayer();
-        const int index = g_chosen;
-        const bool changed = index && !IsCoop() && Change(index);
-        g_current = changed ? index : 0;
-        g_undress = changed;
-    }
+    SuitsNewPlayer();
+    g_newPlayer = true;
     return g_original(self, unused, person, local);
 }
 
@@ -113,12 +90,84 @@ void ChooseBody(int index)
 {
     if (index < 0 || index >= COUNT) return;
     g_chosen = index;
-    Log("body: %s from the next load on", BODIES[index].shown);
+    g_since = GetTickCount64();
+}
+
+// He has his own body again, or keeps the one he has.
+static void Stop(const char* why)
+{
+    Log("body: %s", why);
+    Release(g_next);
+    g_nextBody = 0;
+    g_chosen = g_current.load();
+    if (!g_current) { Release(g_request); Dress(); }
+}
+
+static void GiveBack(unsigned char* player)
+{
+    Log("body: giving the own one back"); // first, in case it crashes
+    Call<void>(GIVE_BACK_RVA, (void*)player, 1);
+    At<unsigned char>(player, P_FLAGS) &= ~F_CHANGED; // as the game does after it
+    g_current = g_chosen = 0;
+    Stop("own one");
+}
+
+static void Change(unsigned char* player, void* definition)
+{
+    const char* name = BODIES[g_chosen].name;
+    unsigned hash = 0;
+    ((unsigned* (__thiscall*)(unsigned*, const char*, int, int))(g_base + HASH_RVA))(&hash, name, 0, -1);
+    Log("body: %s, mesh \"%s\", %d heads, changing", name, At<const char*>(definition, D_NAME), At<int>(definition, D_HEADS));
+    if (!(Call<unsigned>(CHANGE_RVA, (void*)player, hash, At<unsigned>(g_base, NO_HASH_RVA), 0) & 0xFF)) {
+        Stop("the game did not change it");
+        return;
+    }
+    Release(g_request); // of the body before, now gone
+    g_request = g_next;
+    g_next = NONE;
+    g_nextBody = 0;
+    g_current = g_chosen.load();
+    Log("body: %s, own one kept at %p", name, At<void*>(player, P_OWN_BODY));
 }
 
 void UpdateBody(bool coop)
 {
-    if (coop || !GetCurrentPlayer() || !g_undress) return;
-    g_undress = false;
-    Undress(); // his clothes are separate and would stay on top of the other body
+    unsigned char* player = GetCurrentPlayer();
+    if (!g_base || !player) return;
+    if (g_newPlayer.exchange(false) && (g_current || g_chosen)) { // he was made again, with his own body
+        g_current = g_chosen = 0;
+        Stop("own one after a load");
+        return;
+    }
+    if (g_current && !At<void*>(player, P_OWN_BODY)) {
+        g_current = g_chosen = 0;
+        Stop("the game gave the own one back");
+        return;
+    }
+    if (coop) g_chosen = 0;
+    const int chosen = g_chosen;
+    if (chosen == g_current) {
+        if (g_nextBody) Stop("as before");
+        return;
+    }
+    const ULONGLONG waited = GetTickCount64() - g_since;
+    if (!coop && waited < 600) return; // until the choice stands still
+    if (Call<char>(IN_VEHICLE_RVA, (void*)player) || Call<char>(IS_DEAD_RVA, (void*)player)) { g_since = GetTickCount64(); return; }
+    if (!chosen) { GiveBack(player); return; }
+    if (!g_current && At<void*>(player, P_OWN_BODY)) { Stop("not now, the game has changed him itself"); return; }
+
+    void* definition = DefinitionOf(BODIES[chosen].name);
+    if (!definition) { Stop("not in the game's list"); return; }
+    if (g_nextBody != chosen) {
+        Release(g_next);
+        g_nextBody = chosen;
+        Log("body: loading %s", BODIES[chosen].name);
+        Call<void>(REQUEST_RVA, &g_next, "player1", definition, 5); // as the game's own command "character"
+        if (!g_current) Undress(); // his clothes are separate and would stay on top of the other body
+        return;
+    }
+    if (g_next == NONE) { Stop("the game did not take the request"); return; }
+    const bool loaded = (Call<unsigned>(IS_LOADED_RVA, definition) & 0xFF) != 0;
+    if (loaded && (g_current || IsBare())) { Change(player, definition); return; }
+    if (waited > 20000) Stop(loaded ? "his clothes do not come off" : "the model does not load");
 }
