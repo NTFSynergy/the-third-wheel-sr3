@@ -215,7 +215,8 @@ static void LogOnce(const std::string& line)
 
 static const char* IconName(int icon)
 {
-    return icon >= 0 && icon < 8 ? At<const char*>(g_base, ICON_NAMES_RVA + icon * 20) : "";
+    const char* name = icon >= 0 && icon < 8 ? At<const char*>(g_base, ICON_NAMES_RVA + icon * 20) : nullptr;
+    return name ? name : "";
 }
 
 static unsigned __cdecl IconDetour(unsigned low, unsigned high, int icon, float distance, unsigned flags, unsigned last)

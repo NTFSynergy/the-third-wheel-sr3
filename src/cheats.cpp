@@ -11,6 +11,7 @@
 #include "protect.h"
 #include "suits.h"
 #include "vehicles.h"
+#include "tables.h"
 #include "version_check.h"
 
 void Log(const char* fmt, ...); // main.cpp
@@ -478,9 +479,9 @@ static void WatchGame(unsigned char* exeBase)
         { FLAGS_RVA, 4, "cheat flags" }, { 0x04906C5A - BASE, 1, "everybody hates the Saints" },
         { 0x04906C59 - BASE, 1, "STAG in the city" }, { PED_TYPE_RVA, 4, "pedestrian type" },
     };
-    static unsigned last[4] = {};
+    static unsigned last[CountOf(WATCHED)] = {};
     static int logged = 0;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < CountOf(WATCHED); ++i) {
         const unsigned now = WATCHED[i].size == 4 ? At<unsigned>(exeBase, WATCHED[i].rva) : exeBase[WATCHED[i].rva];
         if (now == last[i]) continue;
         if (logged++ < 200) Log("game: %s %X -> %X", WATCHED[i].name, last[i], now);

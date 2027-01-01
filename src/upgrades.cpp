@@ -7,6 +7,7 @@
 #include "MinHook.h"
 #include "cheats.h"
 #include "protect.h"
+#include "tables.h"
 #include "teleport.h"
 #include "upgrades.h"
 #include "vehicles.h"
@@ -212,7 +213,9 @@ static bool   g_finder = false, g_finderOff = false;
 void SetUpgrade(UpgradeSetting which, Bought value)
 {
     static const char* const NAMES[] = { "nitrous", "no ragdoll" };
+    ONE_FOR_EACH(NAMES, UpgradeSetting::Count);
     static const char* const VALUES[] = { "as bought", "always", "never" };
+    ONE_FOR_EACH(VALUES, (int)Bought::Never + 1);
     if (which >= UpgradeSetting::Count || value > Bought::Never) return;
     g_set[(int)which] = value;
     g_restore[(int)which] = value == Bought::AsBought;

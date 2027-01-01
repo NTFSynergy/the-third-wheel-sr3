@@ -1,6 +1,7 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <atomic>
 #include "MinHook.h"
+#include "tables.h"
 #include "version_check.h"
 #include "world.h"
 
@@ -145,6 +146,7 @@ void SetWorld(WorldSetting which, float factor)
 {
     static const char* const NAMES[] = { "traffic", "pedestrians", "police patrols", "gang patrols", "game speed",
                                          "interface speed" };
+    ONE_FOR_EACH(NAMES, WorldSetting::Count);
     if (which >= WorldSetting::Count || !(factor >= 0.0f && factor <= 4.0f)) return;
     switch (which) {
     case WorldSetting::Traffic:     g_traffic = factor; break;

@@ -21,6 +21,7 @@
 #include "suits.h"
 #include "voice.h"
 #include "showroom.h"
+#include "tables.h"
 #include "teleport.h"
 #include "upgrades.h"
 #include "vehicles.h"
@@ -85,9 +86,10 @@ static bool Pressed(int key, bool focused, bool repeat = false)
 // ---- List of rows. One section is drawn per frame. ----
 
 enum Section { PLAYER, WEAPONS, VEHICLES, HOMIES, WORLD, CITY, TELEPORT, NOTORIETY, SECTIONS };
-static const char* const SECTION_NAMES[SECTIONS] = {
+static const char* const SECTION_NAMES[] = {
     "Player", "Weapons", "Vehicles", "Homies", "World", "City", "Teleport", "Notoriety"
 };
+ONE_FOR_EACH(SECTION_NAMES, SECTIONS);
 
 struct Action { int step; bool use; };
 
@@ -249,6 +251,11 @@ static bool Choice(const char* name, int& current, const char* const* names, int
     return step != 0;
 }
 
+template <int N> static bool Choice(const char* name, int& current, const char* const (&names)[N], const char* help = NULL)
+{
+    return Choice(name, current, names, N, help);
+}
+
 // ---- What is switched on, and remembering it ----
 
 static const float INTERFACE[] = { 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };
@@ -346,7 +353,7 @@ void StartMenu()
     if (s.neverHated) { M.neverHated = 1; PostCommand(Command::NeverHated, 1); }
     if (s.noRegen) { M.noRegen = true; PostCommand(Command::NoRegeneration, 1); }
     if (s.finder) { M.finder = true; PostCommand(Command::CollectibleFinder, 1); }
-    for (int i = 1; i < 6; ++i)
+    for (int i = 1; i < CountOf(GAINS); ++i)
         if (s.respectGain == GAINS[i]) { M.gain = i; PostCommand(Command::RespectGain, 0, GAINS[i]); }
     for (const float speed : INTERFACE)
         if (speed != 1.0f && s.interfaceSpeed == speed) {
@@ -411,7 +418,7 @@ static bool Sure(const char* name, const char* verb, const char* help)
 static void BoughtChoice(const char* name, int& value, Command command, const char* help)
 {
     static const char* const NAMES[] = { "As bought", "Always", "Never" };
-    if (Choice(name, value, NAMES, 3, help)) PostCommand(command, value);
+    if (Choice(name, value, NAMES, help)) PostCommand(command, value);
 }
 
 static void Multiplier(const char* name, Command command, int& halves, int maxHalves)
@@ -536,7 +543,7 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
     {
         const Need need(Feature::Upgrades);
         static const char* const DAMAGE[] = { "As bought", "Ignored" };
-        if (Choice("Damage upgrades", M.noResist, DAMAGE, 2, "The last of each kind stops all of its damage. Ignored: as without them"))
+        if (Choice("Damage upgrades", M.noResist, DAMAGE, "The last of each kind stops all of its damage. Ignored: as without them"))
             PostCommand(Command::IgnoreResistance, M.noResist);
     }
     Multiplier("Damage taken", Command::DamageTaken, M.taken, 10);
@@ -579,12 +586,13 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
         const Need need(Feature::Suits);
         static const char* const NAKED[] = { "As you are", "Never", "Always" }; // as in Naked
         static int naked = 0;
-        if (Choice("Counts as naked", naked, NAKED, 3, "For Streaking and how people react. As you are: not while you play as somebody"))
+        if (Choice("Counts as naked", naked, NAKED, "For Streaking and how people react. As you are: not while you play as somebody"))
             PostCommand(Command::CountAsNaked, naked);
     }
     static const int CASH[] = { 10000, 100000, 1000000 };
     static const char* const CASH_NAMES[] = { "Cash $10,000", "Cash $100,000", "Cash $1,000,000" };
-    for (int i = 0; i < 3; ++i)
+    ONE_FOR_EACH(CASH_NAMES, CountOf(CASH));
+    for (int i = 0; i < CountOf(CASH); ++i)
         if (Push(CASH_NAMES[i], "Add", "The game stops at $20,000,000")) PostCommand(Command::AddCash, CASH[i]);
     { const Need need(Feature::Upgrades); BoughtChoice("Stay on your feet", M.ragdoll, Command::NoRagdoll, "No ragdoll: explosions do not throw you around"); }
     CheatRows(cheats, PLAYER);
@@ -592,7 +600,8 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
     // From here on the save changes for good.
     const Need need(Feature::Upgrades);
     static const char* const GAIN_NAMES[] = { "Normal", "x1.5", "x2", "x3", "x0.25", "x0.5" };
-    if (Choice("Respect gain", M.gain, GAIN_NAMES, 6, "Changes how much respect you earn from now on"))
+    ONE_FOR_EACH(GAIN_NAMES, CountOf(GAINS));
+    if (Choice("Respect gain", M.gain, GAIN_NAMES, "Changes how much respect you earn from now on"))
         PostCommand(Command::RespectGain, 0, GAINS[M.gain]);
     const Progress now = ReadProgress();
     if (now.levels > 0) {
@@ -630,9 +639,10 @@ static void DrawWeapons(const std::vector<GameCheat>& cheats)
     }
     static const char* const RATE_NAMES[] = { "Normal", "x1.5", "x2", "x3", "x5" };
     static const float RATE[] = { 1.0f, 1.5f, 2.0f, 3.0f, 5.0f };
+    ONE_FOR_EACH(RATE_NAMES, CountOf(RATE));
     {
         const Need need(Feature::FireRate);
-        if (Choice("Fire rate", M.rate, RATE_NAMES, 5, "How fast you shoot. Guns of vehicles too"))
+        if (Choice("Fire rate", M.rate, RATE_NAMES, "How fast you shoot. Guns of vehicles too"))
             PostCommand(Command::Weapon, (int)WeaponSetting::FireRate, RATE[M.rate]);
     }
     FlagToggle("One-hit kills", FLAG_GOLDEN_GUN, "With weapons, not with your fists");
@@ -665,11 +675,13 @@ static void DrawVehicles(const std::vector<GameCheat>& cheats)
         CarToggle("Resist flipping", M.noFlip, VehicleSetting::NoFlipping, HELP);
         static const char* const POWER_NAMES[] = { "Normal", "x1.5", "x2", "x3", "x5" };
         static const float POWER[] = { 1.0f, 1.5f, 2.0f, 3.0f, 5.0f };
-        if (Choice("Engine power", M.power, POWER_NAMES, 5, HELP))
+        ONE_FOR_EACH(POWER_NAMES, CountOf(POWER));
+        if (Choice("Engine power", M.power, POWER_NAMES, HELP))
             PostCommand(Command::Vehicle, (int)VehicleSetting::EnginePower, POWER[M.power]);
         static const char* const TOP_NAMES[] = { "Normal", "x1.25", "x1.5", "x2", "x3" };
         static const float TOP[] = { 1.0f, 1.25f, 1.5f, 2.0f, 3.0f };
-        if (Choice("Top speed", M.speed, TOP_NAMES, 5, "Raises the limit. Engine power gets you there"))
+        ONE_FOR_EACH(TOP_NAMES, CountOf(TOP));
+        if (Choice("Top speed", M.speed, TOP_NAMES, "Raises the limit. Engine power gets you there"))
             PostCommand(Command::Vehicle, (int)VehicleSetting::TopSpeed, TOP[M.speed]);
     }
     { const Need need(Feature::Upgrades); BoughtChoice("Nitrous", M.nitrous, Command::Nitrous, "Speed boost for the vehicle you are in"); }
@@ -678,8 +690,9 @@ static void DrawVehicles(const std::vector<GameCheat>& cheats)
     static const char* const WHERE[] = { "In front", "Garage" };
     // In step with METRES.
     static const char* const AWAY[] = { "5 m", "8 m", "12 m", "20 m", "30 m" };
-    Choice("Deliver to", M.where, WHERE, 2, "Where the vehicles below go");
-    if (M.where == 0) Choice("Spawn distance", M.away, AWAY, 5, "Step aside before spawning a second one");
+    ONE_FOR_EACH(AWAY, CountOf(METRES));
+    Choice("Deliver to", M.where, WHERE, "Where the vehicles below go");
+    if (M.where == 0) Choice("Spawn distance", M.away, AWAY, "Step aside before spawning a second one");
     CheatList(cheats, CheatKind::Vehicle, M.where == 0 ? "Spawn" : "Store",
               M.where == 0 ? (float)METRES[M.away] : 0.0f);
     const std::vector<ExtraVehicle> extra = ReadShowroom();
@@ -712,8 +725,9 @@ static void DrawHomies()
     if (Push("Send everybody home", "Send", help)) PostCommand(Command::SendAllHome);
     static const char* const LIMIT_NAMES[] = { "As in game", "4", "5" };
     static const int LIMIT[] = { 0, 4, 5 };
+    ONE_FOR_EACH(LIMIT_NAMES, CountOf(LIMIT));
     static int limit = 0;
-    if (Choice("Follower limit", limit, LIMIT_NAMES, 3, "3 in the game, and it has no room for more than 5. Its screen shows 3"))
+    if (Choice("Follower limit", limit, LIMIT_NAMES, "3 in the game, and it has no room for more than 5. Its screen shows 3"))
         PostCommand(Command::FollowerLimit, LIMIT[limit]);
     for (int i = 0; i < (int)homies.size(); ++i)
         if (homies[i].usable && !homies[i].here && Offer(homies[i].label.c_str(), "Call", "Appears next to you and follows you", full, fullHelp))
@@ -725,14 +739,14 @@ static void DrawHomies()
 }
 
 // One of several factors of the game's own value.
-static void Factor(const char* name, WorldSetting which, const float* values, const char* const* names,
-                   int count, const char* help)
+template <int N> static void Factor(const char* name, WorldSetting which, const float (&values)[N], const char* const (&names)[N],
+                                   const char* help)
 {
     const Need need(Feature::World);
     float& mine = M.world[(int)which];
     int at = 0;
-    while (at < count - 1 && values[at] != mine) ++at;
-    if (!Choice(name, at, names, count, help)) return;
+    while (at < N - 1 && values[at] != mine) ++at;
+    if (!Choice(name, at, names, help)) return;
     mine = values[at];
     PostCommand(Command::World, (int)which, mine);
 }
@@ -754,27 +768,27 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
 
     static const char* const PEDS[] = { "Normal", "Zombies", "Mascots", "Pimps and hos" };
     static int peds = 0;
-    if (Choice("Pedestrian type", peds, PEDS, 4, "Only for those who appear from now on")) PostCommand(Command::PedType, peds);
+    if (Choice("Pedestrian type", peds, PEDS, "Only for those who appear from now on")) PostCommand(Command::PedType, peds);
     {
         const Need need(Feature::World);
         static const char* const HATE[] = { "As in the story", "Never" };
-        if (Choice("Passers-by hate you", M.neverHated, HATE, 2, "Late in the story some attack you. Never: the story itself stays as it is"))
+        if (Choice("Passers-by hate you", M.neverHated, HATE, "Late in the story some attack you. Never: the story itself stays as it is"))
             PostCommand(Command::NeverHated, M.neverHated);
     }
     static const char* const CROWD_NAMES[] = { "Normal", "x1.5", "x2", "x3", "None", "Half" };
     static const float CROWD[] = { 1.0f, 1.5f, 2.0f, 3.0f, 0.0f, 0.5f };
-    Factor("Crowd size", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, 6, "At most 150 in all. None: nobody in the distance either");
-    Factor("Traffic", WorldSetting::Traffic, CROWD, CROWD_NAMES, 6, "Takes a while. None: no cars in the distance either");
+    Factor("Crowd size", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, "At most 150 in all. None: nobody in the distance either");
+    Factor("Traffic", WorldSetting::Traffic, CROWD, CROWD_NAMES, "Takes a while. None: no cars in the distance either");
     static const char* const PATROL_NAMES[] = { "Normal", "None" };
     static const float PATROL[] = { 1.0f, 0.0f };
-    Factor("Police patrols", WorldSetting::Police, PATROL, PATROL_NAMES, 2, "None: only those who chase you still come");
-    Factor("Gang patrols", WorldSetting::Gangs, PATROL, PATROL_NAMES, 2, "None: only those who chase you still come");
+    Factor("Police patrols", WorldSetting::Police, PATROL, PATROL_NAMES, "None: only those who chase you still come");
+    Factor("Gang patrols", WorldSetting::Gangs, PATROL, PATROL_NAMES, "None: only those who chase you still come");
     // Right goes faster from normal, left slower.
     static const char* const SPEED_NAMES[] = { "Normal", "125%", "150%", "200%", "25%", "50%", "75%" };
     static const float SPEED[] = { 1.0f, 1.25f, 1.5f, 2.0f, 0.25f, 0.5f, 0.75f };
-    Factor("Game speed", WorldSetting::GameSpeed, SPEED, SPEED_NAMES, 7, "Slow or fast motion");
+    Factor("Game speed", WorldSetting::GameSpeed, SPEED, SPEED_NAMES, "Slow or fast motion");
     static const char* const INTERFACE_NAMES[] = { "Normal", "150%", "200%", "300%", "400%" };
-    Factor("Interface speed", WorldSetting::Interface, INTERFACE, INTERFACE_NAMES, 5, "Animations of the game's own screens, such as the phone and upgrades");
+    Factor("Interface speed", WorldSetting::Interface, INTERFACE, INTERFACE_NAMES, "Animations of the game's own screens, such as the phone and upgrades");
     {
         const Need need(Feature::Allies);
         if (Toggle("Protect allies", M.protect, "Followers, and whom activities and most missions tell you to defend")) {
@@ -869,9 +883,10 @@ static void DrawTeleport()
         const Need need(Feature::Upgrades);
         const Progress now = ReadProgress();
         static const char* const KINDS[] = { "Any", "Drug packages", "Money pallets", "Sex dolls", "Photo ops" };
+        ONE_FOR_EACH(KINDS, CountOf(now.found));
         static const int PHOTO_OPS = 4;
         static int kind = 0;
-        Choice("Collectible type", kind, KINDS, 5, "Which ones the row below looks for");
+        Choice("Collectible type", kind, KINDS, "Which ones the row below looks for");
         static char help[80];
         snprintf(help, sizeof(help), "You have %d of %d%s", now.found[kind], now.collectibles[kind],
                  now.near_[kind] && kind == PHOTO_OPS ? ". No fan there? Walk away and come back" : "");
@@ -881,7 +896,7 @@ static void DrawTeleport()
     FinderRow();
     static const char* const USES[] = { "Go there", "Delete" };
     static int use = 0;
-    if (!M.places.empty()) Choice("Saved places", use, USES, 2, "What choosing one below does");
+    if (!M.places.empty()) Choice("Saved places", use, USES, "What choosing one below does");
     else use = 0;
     for (int i = 0; i < (int)M.places.size(); ++i) {
         const Settings::Place& place = M.places[i];

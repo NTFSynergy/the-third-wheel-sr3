@@ -5,6 +5,7 @@
 #include <string.h>
 #include "armory.h"
 #include "cheats.h"
+#include "tables.h"
 #include "vehicles.h"
 
 void Log(const char* fmt, ...); // main.cpp
@@ -204,7 +205,7 @@ static bool g_dualRestore = false; // back to as bought
 void SetDualWield(int mode)
 {
     static const char* const NAMES[] = { "as bought", "always", "never" };
-    if (mode < 0 || mode > 2) return;
+    if (mode < 0 || mode >= CountOf(NAMES)) return;
     g_dualMode = mode;
     g_dualRestore = mode == 0;
     Log("dual wield: %s", NAMES[mode]);

@@ -2,6 +2,7 @@
 #include <windows.h>
 #include "MinHook.h"
 #include "cheats.h"
+#include "tables.h"
 #include "version_check.h"
 #include "weapons.h"
 #include "settings.h"
@@ -153,7 +154,7 @@ static void Explain()
     if ((At<unsigned char>(weapon, W_BITS) & USED) || (at >= 0 && at > now && at - now <= At<unsigned short>(g_shot.type, T_DELAY))) return;
     static const int ACTIONS[] = { 0x1D80, 0x25D, 0x25E, RELOADING, SHOT, 0x1D5C, 0x1D7E, 0x1D8D, 0x1D8E, 0x1DB1 };
     unsigned playing = 0;
-    for (int i = 0; i < 10; ++i) if (IsPlaying(human, ACTIONS[i])) playing |= 1u << i;
+    for (int i = 0; i < CountOf(ACTIONS); ++i) if (IsPlaying(human, ACTIONS[i])) playing |= 1u << i;
     const bool early = at >= 0 && at > now;
     const unsigned bits = At<unsigned short>(weapon, W_BITS), overheated = At<unsigned char>(weapon, 0x2D8);
     const unsigned pending = At<unsigned>(human, 0xDC) & 0x80000060, state = At<unsigned char>(human, 0xCCD);

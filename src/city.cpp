@@ -11,6 +11,7 @@
 #include "MinHook.h"
 #include "cheats.h"
 #include "city.h"
+#include "tables.h"
 #include "version_check.h"
 
 void Log(const char* fmt, ...); // main.cpp
@@ -41,7 +42,7 @@ const char* const ZONE_NAMES[] = {
     "stag", "lockdown", "chemcrash", "zombies", "rubble",
     "safeword 1", "safeword 2", "safeword 3", "casino 1", "casino 2", "casino 3", "reactors 1", "reactors 2", "reactors 3",
 };
-static_assert(sizeof(ZONE_NAMES) / sizeof(ZONE_NAMES[0]) == ZONES, "one name for each"); // a missing one crashes the log
+ONE_FOR_EACH(ZONE_NAMES, ZONES);
 #define BIT(zone) (1u << (zone))
 
 const char* const TOWER[]  = { "As in the story", "Untouched", "Saints", "Damaged" };
@@ -74,25 +75,25 @@ const unsigned NO_HASH_RVA = 0x05ED21E4 - BASE;
 
 struct Part { CityPart shown; unsigned all; unsigned in[3]; unsigned long long roads; const char* crib; int first; }; // in[i] = what choice i + 1 swaps in
 const Part PARTS[] = {
-    { { "Syndicate Tower", ENDS, TOWER, 4 },
+    { { "Syndicate Tower", ENDS, TOWER, CountOf(TOWER) },
       BIT(TOWER_SAINTS) | BIT(TOWER_DAMAGED), { 0, BIT(TOWER_SAINTS), BIT(TOWER_DAMAGED) } },
-    { { "STAG downtown", "Their buildings and barriers", SWITCH, 3 }, BIT(STAG), { 0, BIT(STAG) }, PARK },
-    { { "Lockdown", "Bridges up, and no traffic over them", SWITCH, 3 }, BIT(LOCKDOWN), { 0, BIT(LOCKDOWN) }, DOWNTOWN },
-    { { "Thermopylae", "STAG's aircraft carrier, south of downtown", THERMO, 4 },
+    { { "STAG downtown", "Their buildings and barriers", SWITCH, CountOf(SWITCH) }, BIT(STAG), { 0, BIT(STAG) }, PARK },
+    { { "Lockdown", "Bridges up, and no traffic over them", SWITCH, CountOf(SWITCH) }, BIT(LOCKDOWN), { 0, BIT(LOCKDOWN) }, DOWNTOWN },
+    { { "Thermopylae", "STAG's aircraft carrier, south of downtown", THERMO, CountOf(THERMO) },
       BIT(THERMOPYLAE) | BIT(THERMOPYLAE_INSIDE) | BIT(THERMOPYLAE_WRECK),
       { 0, BIT(THERMOPYLAE) | BIT(THERMOPYLAE_INSIDE), BIT(THERMOPYLAE_WRECK) } },
-    { { "Daedalus", "STAG's flying carrier", DAED, 3 }, BIT(DAEDALUS), { 0, BIT(DAEDALUS) } },
-    { { "Arapice Island", "The place only, not who walks there", ISLAND, 3 },
+    { { "Daedalus", "STAG's flying carrier", DAED, CountOf(DAED) }, BIT(DAEDALUS), { 0, BIT(DAEDALUS) } },
+    { { "Arapice Island", "The place only, not who walks there", ISLAND, CountOf(ISLAND) },
       BIT(CHEMICALS) | BIT(ZOMBIES), { 0, BIT(CHEMICALS) | BIT(ZOMBIES) }, ISLAND_ROADS },
-    { { "Magarac statue", ENDS, STATUE, 3 }, BIT(RUBBLE), { 0, BIT(RUBBLE) } },
-    { { "Saints HQ", "Only inside, after a mission that wrecks it", HQ, 3 }, BIT(HQ_DAMAGED), { 0, BIT(HQ_DAMAGED) } },
-#define CRIB(name, object, zone) { { name, "How it looks. What you have bought there stays", LEVELS, 3 }, \
+    { { "Magarac statue", ENDS, STATUE, CountOf(STATUE) }, BIT(RUBBLE), { 0, BIT(RUBBLE) } },
+    { { "Saints HQ", "Only inside, after a mission that wrecks it", HQ, CountOf(HQ) }, BIT(HQ_DAMAGED), { 0, BIT(HQ_DAMAGED) } },
+#define CRIB(name, object, zone) { { name, "How it looks. What you have bought there stays", LEVELS, CountOf(LEVELS) }, \
       BIT(zone) | BIT(zone + 1) | BIT(zone + 2), { BIT(zone), BIT(zone + 2) }, 0, object, zone }
     CRIB("Safeword", "Crib_BDSM", SAFEWORD),
     CRIB("Three Count Casino", "Crib_3Count", CASINO),
     CRIB("Burns Hill Reactors", "Crib_Nuke", REACTORS),
 };
-const int PART_COUNT = sizeof(PARTS) / sizeof(PARTS[0]);
+const int PART_COUNT = CountOf(PARTS);
 
 typedef unsigned (__cdecl* SwapFn)(unsigned* zone);
 typedef unsigned char (__cdecl* IsMissionFn)();

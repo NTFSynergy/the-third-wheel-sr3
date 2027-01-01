@@ -7,6 +7,7 @@
 #include "MinHook.h"
 #include "cheats.h"
 #include "vehicles.h"
+#include "tables.h"
 #include "version_check.h"
 
 void Log(const char* fmt, ...); // main.cpp
@@ -209,6 +210,7 @@ static void ApplyToCar(unsigned char* car, bool on)
 void SetVehicle(VehicleSetting which, float value)
 {
     static const char* const NAMES[] = { "bulletproof glass", "no flipping", "strong tyres", "engine power", "top speed" };
+    ONE_FOR_EACH(NAMES, VehicleSetting::Count);
     if (which >= VehicleSetting::Count || !(value >= 0.0f && value <= 10.0f)) return;
     g_want[(int)which] = value;
     Log("vehicle, %s: %.1f", NAMES[(int)which], value);
