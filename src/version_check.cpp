@@ -178,6 +178,9 @@ static const Probe PROBES[] = {
     { 0x009E3272, CALL, 0x00BBA400, BODY }, // request a model
     { 0x009E324E, CALL, 0x00BBA530, BODY }, // release it
     { 0x005198DA, CALL, 0x009B85A0, BODY }, // is he in a vehicle
+    { 0x009DBCA7, CALL, 0x00DB40E0, BODY }, // one more user of a model
+    { 0x008C0890, CALL, 0x00DB3D10, BODY }, // and one less
+    { 0x008C076B, CALL, 0x00DB3DA0, BODY }, // its state
     { 0x009F9CBE, CALL, 0x00BBB090, BODY }, // unload all people and vehicles
     { 0x00A42713, CALL, 0x00849920, CITY }, // swap a zone in
     { 0x00A4271F, CALL, 0x00849950, CITY }, // and out
