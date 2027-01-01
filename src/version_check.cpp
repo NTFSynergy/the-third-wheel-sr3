@@ -47,6 +47,10 @@ static const Probe PROBES[] = {
     { 0x0062BD91, CALL, 0x00852A40, CORE }, // object being deleted
     { 0x006385F7, CALL, 0x0096E960, ALLIES | HOMIES }, // heli assault homies: dead?
     { 0x00634E44, CALL, 0x005F2980, ALLIES }, // heli assault car
+    { 0x00B9264F, CALL, 0x00904E30, WORLD }, // distant cars allowed?
+    { 0x00B8F7D7, CALL, 0x00904E00, WORLD }, // distant people allowed?
+    { 0x00907F28, CALL, 0x00B92560, WORLD }, // remove the cars or bring them back
+    { 0x00907F12, CALL, 0x00B8F280, WORLD }, // and the people
     { 0x0090F7E4, STORE_AL, 0x0130CACA, WORLD }, // police patrols
     { 0x0090F7F4, STORE_AL, 0x0130CADC, WORLD }, // gang patrols
     { 0x00DBDE29, FLOAT_1, 0x0473232C, WORLD }, // game speed
@@ -176,6 +180,7 @@ static const Probe PROBES[] = {
     { 0x00A42713, CALL, 0x00849920, CITY }, // swap a zone in
     { 0x00A4271F, CALL, 0x00849950, CITY }, // and out
     { 0x00849720, LOAD_EAX, 0x05835208, CITY }, // number of those that are in
+    { 0x00B95EFA, CALL, 0x00849790, CITY }, // the save copies the list
     { 0x0070163E, CALL, 0x006CDB60, CITY }, // is a mission running
     { 0x005FE1F4, CALL, 0x005FD3A0, DUAL_WIELD }, // weapon in hand
     { 0x0071A5F0, LOAD_EAX, 0x04929CD4, UPGRADES }, // the entry of nitrous

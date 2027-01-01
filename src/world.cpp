@@ -40,6 +40,13 @@ static WantedCarsFn g_originalWantedCars = nullptr;
 static WantedPedsFn g_originalWantedPeds = nullptr;
 static float g_traffic = 1.0f, g_peds = 1.0f;
 
+// The cars and people far away are only drawn, and go when one comes closer. Only their own
+// code asks these two whether it may.
+static const unsigned FAR_CARS_RVA = 0x00904E30 - BASE, FAR_PEDS_RVA = 0x00904E00 - BASE; // cdecl(reason, -1 = all)
+static const unsigned CHECK_FAR_CARS_RVA = 0x00B92560 - BASE, CHECK_FAR_PEDS_RVA = 0x00B8F280 - BASE; // cdecl(0): removes or brings back
+typedef unsigned (__cdecl *FarFn)(int reason);
+static FarFn g_originalFarCars = nullptr, g_originalFarPeds = nullptr;
+
 // Real time is divided by this. Menus have their own clock.
 static Held<float> g_divisor = { 0x0473232C - BASE, 1.0f, false, 0.0f, 0.0f };
 static Held<unsigned char> g_patrols[] = {
@@ -78,6 +85,19 @@ static unsigned __cdecl WantedPedsDetour(void* zone, int forTwo)
     return g_suspended || g_peds == 1.0f ? n : (unsigned)((float)n * g_peds);
 }
 
+static bool NoFarCars() { return g_traffic == 0.0f && !g_suspended; }
+static bool NoFarPeds() { return g_peds == 0.0f && !g_suspended; }
+static unsigned __cdecl FarCarsDetour(int reason) { return reason == -1 && NoFarCars() ? 0 : g_originalFarCars(reason); }
+static unsigned __cdecl FarPedsDetour(int reason) { return reason == -1 && NoFarPeds() ? 0 : g_originalFarPeds(reason); }
+
+static void CheckFar(unsigned char* exeBase, unsigned rva, bool none, bool& was, const char* what)
+{
+    if (none == was) return;
+    was = none;
+    ((void (__cdecl*)(int))(exeBase + rva))(0);
+    Log("distant %s: %s", what, none ? "none" : "as in the game");
+}
+
 static void Hook(const char* name, void* target, void* detour, void** original)
 {
     MH_STATUS s = MH_CreateHook(target, detour, original);
@@ -92,6 +112,8 @@ void StartWorldHooks(unsigned char* exeBase)
     Hook("hated", exeBase + HATED_RVA, (void*)&HatedDetour, (void**)&g_originalHated);
     Hook("traffic", exeBase + WANTED_CARS_RVA, (void*)&WantedCarsDetour, (void**)&g_originalWantedCars);
     Hook("pedestrians", exeBase + WANTED_PEDS_RVA, (void*)&WantedPedsDetour, (void**)&g_originalWantedPeds);
+    Hook("distant cars", exeBase + FAR_CARS_RVA, (void*)&FarCarsDetour, (void**)&g_originalFarCars);
+    Hook("distant people", exeBase + FAR_PEDS_RVA, (void*)&FarPedsDetour, (void**)&g_originalFarPeds);
 }
 
 void SetWorld(WorldSetting which, float factor)
@@ -120,4 +142,7 @@ void UpdateWorld(unsigned char* exeBase)
 {
     g_divisor.Update(exeBase, !g_suspended);
     for (auto& p : g_patrols) p.Update(exeBase, !g_suspended);
+    static bool noCars = false, noPeds = false;
+    CheckFar(exeBase, CHECK_FAR_CARS_RVA, NoFarCars(), noCars, "cars");
+    CheckFar(exeBase, CHECK_FAR_PEDS_RVA, NoFarPeds(), noPeds, "people");
 }

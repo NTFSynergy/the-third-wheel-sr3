@@ -748,8 +748,8 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
     }
     static const char* const CROWD_NAMES[] = { "Normal", "x1.5", "x2", "x3", "None", "Half" };
     static const float CROWD[] = { 1.0f, 1.5f, 2.0f, 3.0f, 0.0f, 0.5f };
-    Factor("Crowd size", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, 6, "The game stops at 150 people in all");
-    Factor("Traffic", WorldSetting::Traffic, CROWD, CROWD_NAMES, 6, "How many cars. Takes a while");
+    Factor("Crowd size", WorldSetting::Pedestrians, CROWD, CROWD_NAMES, 6, "At most 150 in all. None: nobody in the distance either");
+    Factor("Traffic", WorldSetting::Traffic, CROWD, CROWD_NAMES, 6, "Takes a while. None: no cars in the distance either");
     static const char* const PATROL_NAMES[] = { "Normal", "None" };
     static const float PATROL[] = { 1.0f, 0.0f };
     Factor("Police patrols", WorldSetting::Police, PATROL, PATROL_NAMES, 2, "None: only those who chase you still come");

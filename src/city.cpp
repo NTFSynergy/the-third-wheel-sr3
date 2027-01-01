@@ -1,5 +1,6 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
+#include <intrin.h>
 #include <atomic>
 #include <stdio.h>
 #include <string>
@@ -18,6 +19,8 @@ const unsigned SWAP_IN_RVA  = 0x00849920 - BASE; // cdecl(hash of the name), as 
 const unsigned SWAP_OUT_RVA = 0x00849950 - BASE; // the same with false
 const unsigned COUNT_RVA    = 0x05835208 - BASE; // number of zones that are swapped in
 const unsigned ZONES_RVA    = 0x05835210 - BASE; // their hashes, at most 64
+const unsigned COPY_RVA     = 0x00849790 - BASE; // cdecl(to, most), returns how many
+const unsigned SAVE_RVA     = 0x00B95EFF - BASE; // where the save returns to after it
 const unsigned MISSION_RVA  = 0x006CDB60 - BASE; // cdecl, is a mission running
 const unsigned HASH_RVA     = 0x00DA2A90 - BASE; // this = result, (text, 0, -1)
 
@@ -38,7 +41,7 @@ const char* const SWITCH[] = { "As in the story", "Off", "On" };
 const char* const ISLAND[] = { "As in the story", "Normal", "Zombies" };
 const char* const STATUE[] = { "As in the story", "Whole", "Destroyed" };
 
-const char* const ENDS = sizeof(MOD_STAGE) > 1 ? "Test on a separate save. Ends when a mission starts" : "Ends when a mission starts";
+const char* const ENDS = sizeof(MOD_STAGE) > 1 ? "Test on a separate save. Ends with a mission or a load" : "Ends with a mission or a load";
 
 struct Part { CityPart shown; unsigned all; unsigned in[3]; }; // in[i] = what choice i + 1 swaps in
 const Part PARTS[] = {
@@ -62,6 +65,8 @@ typedef unsigned char (__cdecl* IsMissionFn)();
 
 unsigned char* g_base = nullptr;
 SwapFn g_originalIn = nullptr, g_originalOut = nullptr;
+typedef int (__cdecl* CopyFn)(unsigned* to, int most);
+CopyFn g_originalCopy = nullptr;
 std::atomic<int>  g_wanted[PART_COUNT]; // what the menu shows
 std::atomic<bool> g_ready(false);
 int      g_now[PART_COUNT] = {};        // what is done
@@ -112,6 +117,25 @@ void StorySwaps(const unsigned* zone, bool in)
 unsigned __cdecl InDetour(unsigned* zone)  { StorySwaps(zone, true);  return g_originalIn(zone); }
 unsigned __cdecl OutDetour(unsigned* zone) { StorySwaps(zone, false); return g_originalOut(zone); }
 
+// The save keeps the list. It gets the one of the story, so that a choice ends with a load.
+int __cdecl CopyDetour(unsigned* to, int most)
+{
+    if ((unsigned)((unsigned char*)_ReturnAddress() - g_base) != SAVE_RVA) return g_originalCopy(to, most);
+    std::vector<unsigned> zones;
+    unsigned ours = 0, story = 0;
+    for (int p = 0; p < PART_COUNT; ++p) if (g_now[p]) { ours |= PARTS[p].all; story |= g_story[p]; }
+    for (unsigned hash : SwappedIn()) {
+        bool keep = true;
+        for (int i = 0; i < ZONES; ++i) if (g_hashes[i] == hash && (ours & BIT(i))) keep = false;
+        if (keep) zones.push_back(hash);
+    }
+    for (int i = 0; i < ZONES; ++i) if (story & BIT(i)) zones.push_back(g_hashes[i]);
+    int count = 0;
+    for (unsigned hash : zones) if (count < most) to[count++] = hash;
+    if (ours) Log("city: the save gets the story's %d zones, now there are %d", count, (int)SwappedIn().size());
+    return count;
+}
+
 void Swap(int zone, bool in)
 {
     g_ours = true;
@@ -133,7 +157,7 @@ void Apply(int p, int choice)
     Log("city: %s: %s", part.shown.name, part.shown.choices[choice]);
 }
 
-// Also answers whether a save keeps them.
+// After a load these are what the save kept.
 void LogZones()
 {
     static ULONGLONG next = 0;
@@ -178,6 +202,7 @@ void StartCity(unsigned char* exeBase)
     if (!Works(Feature::City)) return;
     MH_STATUS s = Hook(SWAP_IN_RVA, (void*)&InDetour, (void**)&g_originalIn);
     if (s == MH_OK) s = Hook(SWAP_OUT_RVA, (void*)&OutDetour, (void**)&g_originalOut);
+    if (s == MH_OK) s = Hook(COPY_RVA, (void*)&CopyDetour, (void**)&g_originalCopy);
     Log("city hooks: %s", MH_StatusToString(s));
     if (s != MH_OK) TurnOff(Feature::City, "A hook failed");
 }
