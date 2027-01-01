@@ -32,6 +32,7 @@ enum class Command {
     SpawnGuard,     // i = index in ReadPeople()
     SendAllHome,
     FollowerLimit,  // i = number, 0 = as in the game
+    Voice,          // i = index for VoiceName()
     AddCash,        // i = dollars
     StepTimeStage,  // i = 1 or -1
     GameCheatOn, GameCheatOff    // i = index in ReadGameCheats(), f = vehicle

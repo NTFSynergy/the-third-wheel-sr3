@@ -18,6 +18,7 @@ enum : unsigned { // what stops working when the instruction is another one
     DUAL_WIELD = 1u << (int)Feature::DualWield, EXTRA = 1u << (int)Feature::ExtraVehicles,
     UPGRADES = 1u << (int)Feature::Upgrades, TELEPORT = 1u << (int)Feature::Teleport,
     HOMIES = 1u << (int)Feature::Homies,
+    VOICE = 1u << (int)Feature::Voice,
 };
 static const unsigned char CALL = 0xE8; // relative
 static const unsigned char PUSH = 0x68, LOAD_AL = 0xA0, LOAD_EAX = 0xA1, STORE_AL = 0xA2,
@@ -118,6 +119,9 @@ static const Probe PROBES[] = {
     { 0x007E4AB0, LOAD_EAX, 0x056B4CD4, HOMIES }, // number of homies
     { 0x007E5430, LOAD_EAX, 0x056B4CD8, HOMIES }, // of those in the first list
     { 0x007E4F05, SET_EDI, 0x056B7700, HOMIES }, // second list
+    { 0x00A41999, CALL, 0x007090D0, VOICE }, // id of a voice
+    { 0x00A419AC, CALL, 0x0094D530, VOICE }, // give it
+    { 0x00836359, CALL, 0x00831170, VOICE }, // the voice chosen for the character
     { 0x005FE1F4, CALL, 0x005FD3A0, DUAL_WIELD }, // weapon in hand
     { 0x0071A5F0, LOAD_EAX, 0x04929CD4, UPGRADES }, // the entry of nitrous
     { 0x009DCF48, LOAD_AL, 0x05A423BB, UPGRADES }, // no ragdoll
@@ -175,7 +179,7 @@ void TurnOff(Feature f, const char* why)
 {
     static const char* const NAMES[] = { "the basics", "notoriety", "freeze timers", "protect allies", "world settings",
         "spawning vehicles", "driving", "fire rate and overheating", "weapon list and ammo", "dual wield",
-        "vehicles without a cheat", "upgrades, respect and collectibles", "teleport", "homies" };
+        "vehicles without a cheat", "upgrades, respect and collectibles", "teleport", "homies", "voice" };
     static_assert(sizeof(NAMES) / sizeof(NAMES[0]) == (int)Feature::Count, "one name per feature");
     if (f >= Feature::Count) return;
     const unsigned bit = 1u << (int)f;

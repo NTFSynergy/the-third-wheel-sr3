@@ -16,6 +16,7 @@
 #include "pad.h"
 #include "settings.h"
 #include "homies.h"
+#include "voice.h"
 #include "showroom.h"
 #include "teleport.h"
 #include "upgrades.h"
@@ -493,6 +494,16 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
         if (i >= 0) sizes.push_back(i);
     }
     CheatChoice("Player size", cheats, sizes, "Normal", NULL);
+    {
+        const Need need(Feature::Voice);
+        static int voice = 0, used = 0;
+        std::vector<const char*> names;
+        for (int i = 0; i < VoiceCount(); ++i) names.push_back(VoiceName(i));
+        Choice("Voice", voice, names.data(), (int)names.size(), "What you shout while playing, not the talking in missions");
+        static char help[64];
+        snprintf(help, sizeof(help), "Now: %s", VoiceName(used));
+        if (Push("Use this voice", "Use", help)) PostCommand(Command::Voice, used = voice);
+    }
     static const int CASH[] = { 10000, 100000, 1000000 };
     static const char* const CASH_NAMES[] = { "Cash $10,000", "Cash $100,000", "Cash $1,000,000" };
     for (int i = 0; i < 3; ++i)

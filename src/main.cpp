@@ -14,6 +14,7 @@
 #include "protect.h"
 #include "timers.h"
 #include "homies.h"
+#include "voice.h"
 #include "upgrades.h"
 #include "vehicles.h"
 #include "version_check.h"
@@ -109,6 +110,7 @@ static DWORD WINAPI Init(LPVOID)
         StartWeaponHook((unsigned char*)g_base);
         StartUpgradeHook((unsigned char*)g_base);
         StartHomies((unsigned char*)g_base);
+        StartVoice((unsigned char*)g_base);
         ReadGameArt();
         StartOverlay();
         StartInputBlock();
