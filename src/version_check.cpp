@@ -135,7 +135,7 @@ static const Probe PROBES[] = {
     { 0x00605BC0, LOAD_EAX, 0x065382B4, WORLD }, // everything in the world
     { 0x005198FC, CALL, 0x006B7DE0, SUITS }, // is he naked
     { 0x005E4BDF, CALL, 0x00823FB0, SUITS }, // put on a piece of clothing
-    { 0x005E4BE4, CALL, 0x00552B90, SUITS }, // its sound
+    { 0x005E4BE4, CALL, 0x00552B90, SUITS | BODY }, // its sound
     { 0x008241F3, CALL, 0x008206A0, SUITS }, // what is worn in a slot
     { 0x00B97EE5, CALL, 0x00821A30, SUITS }, // the worn clothes for the save
     { 0x00822311, CALL, 0x009EFF90, SUITS }, // clothes still loading
@@ -166,6 +166,7 @@ static const Probe PROBES[] = {
     { 0x0099F156, CALL, 0x009EE610, BODY }, // move them
     { 0x009E2A88, CALL, 0x0049D040, BODY }, // find a set of animations
     { 0x00726F1B, CALL, 0x00999C10, BODY }, // heels of somebody
+    { 0x00782367, CALL, 0x004863C0, BODY }, // a switch of the sound engine
     { 0x0083091F, TEST_AL, 0x056D41FE, BODY }, // shops that change the player: open or not
     { 0x0082A120, LOAD_AL, 0x056D431E, BODY },
     { 0x009F9C2A, LOAD_AL, 0x056D5276, BODY },

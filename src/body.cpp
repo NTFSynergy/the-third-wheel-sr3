@@ -1,6 +1,7 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
 #include <atomic>
+#include <map>
 #include <math.h>
 #include <stdio.h>
 #include <string>
@@ -53,6 +54,14 @@ static const unsigned SET_RVA = 0x0049D040 - BASE; // cdecl(name): a set of anim
 static const unsigned P_WOMAN = 0xA41;  // he himself
 static const unsigned P_HEELS = 0x1B4C; // he wears shoes with heels; +1 never; from +4 height, angle and two more
 static const unsigned HEELS_RVA = 0x00999C10 - BASE; // cdecl(human): notes them, before every picture
+static const unsigned SOUND_RVA  = 0x00552B90 - BASE; // cdecl(): sound of the player's shoes and clothes
+static const unsigned SWITCH_RVA = 0x004863C0 - BASE; // cdecl(group, value, emitter)
+static const unsigned P_EMITTER = 0xCE0;
+// The table of all clothes, as in suits.cpp.
+static const unsigned ITEMS_IN_CODE_RVA = 0x00827278 - BASE, ITEM_COUNT_RVA = 0x056E2F08 - BASE;
+static const unsigned I_SIZE = 0x7C, I_NAME = 0x08, I_SLOT = 0x20, I_HEEL_ANGLE = 0x64, I_SOUND = 0x6C;
+static const int SHOE_SLOT = 0x0E;
+static const float HIGH_HEEL = 15.0f; // degrees
 static const unsigned B_LOOK = 0x04, B_READY = 0x0C, B_LIFT = 0x1C, LOOK_ANGLE = 0x1C, LOOK_HEIGHT = 0x20;
 static const unsigned B_SKELETON = 0x10, S_SET = 0x30;
 // The three screens for changing him: surgeon and a new character, clothes, and one more the
@@ -570,6 +579,56 @@ static void ReportHeels(void* player)
         g_ownHeels.numbers[0], g_ownHeels.numbers[1] * 57.29578f);
 }
 
+// ---- Sound of the steps ----
+
+// The game tells the sound engine what shoes and clothes the player has on. Names are FNV-1
+// hashes; nobody else gets any.
+static const unsigned SHOE_TYPE = 0xDCD7654B, CLOTHING = 0x4F85A235, SNEAKER = 0x0D3EB20E; // "shoe_type", "clothing", "sneaker"
+typedef void (__cdecl* SoundFn)();
+static SoundFn  g_originalSound = nullptr;
+static unsigned g_heelSound = 0;
+
+// What shoes with high heels sound like, from the game's table of clothes: the one most have.
+static void FindHeelSound()
+{
+    if (g_heelSound) return;
+    g_heelSound = SNEAKER;
+    const int count = At<int>(g_base, ITEM_COUNT_RVA);
+    if (g_base[ITEMS_IN_CODE_RVA] != 0x05 || count <= 0 || count > 10000) return;
+    const unsigned char* item = At<const unsigned char*>(g_base, ITEMS_IN_CODE_RVA + 1);
+    struct Kind { int all, high; std::string name; };
+    std::map<unsigned, Kind> kinds;
+    for (int i = 0; i < count; ++i, item += I_SIZE) {
+        const unsigned sound = *(const unsigned*)(item + I_SOUND);
+        if (*(const int*)(item + I_SLOT) != SHOE_SLOT || !sound) continue;
+        Kind& kind = kinds[sound];
+        ++kind.all;
+        if (*(const float*)(item + I_HEEL_ANGLE) >= HIGH_HEEL) ++kind.high;
+        const char* name = *(const char* const*)(item + I_NAME);
+        if (name && kind.name.size() < 120) kind.name += std::string(" ") + name;
+    }
+    int most = 0;
+    for (const auto& k : kinds) {
+        if (k.second.high > most) { most = k.second.high; g_heelSound = k.first; }
+        if (DetailedLog()) Log("body: shoe sound %08X, %d shoes, %d with high heels:%s", k.first, k.second.all, k.second.high, k.second.name.c_str());
+    }
+    Log("body: high heels sound like %08X", g_heelSound);
+}
+
+static void __cdecl SoundDetour()
+{
+    g_originalSound();
+    unsigned char* player = GetCurrentPlayer();
+    void* body = player && Hidden(player) ? At<void*>(player, P_BODY) : nullptr;
+    const unsigned emitter = body ? At<unsigned>(player, P_EMITTER) : 0;
+    if (!emitter) return;
+    FindHeelSound();
+    float height, degrees;
+    HeelsOfModel(body, height, degrees);
+    Call<void>(SWITCH_RVA, SHOE_TYPE, degrees >= HIGH_HEEL ? g_heelSound : SNEAKER, emitter);
+    Call<void>(SWITCH_RVA, CLOTHING, 0u, emitter);
+}
+
 // ---- Animations ----
 
 // The game keeps the player's own set for another body. He has one for men and one for women,
@@ -651,6 +710,12 @@ void StartBody(unsigned char* exeBase)
         if (s == MH_OK) s = MH_EnableHook(target);
         Log("heels hook: %s", MH_StatusToString(s));
     }
+    if (s == MH_OK) {
+        target = exeBase + SOUND_RVA;
+        s = MH_CreateHook(target, (void*)&SoundDetour, (void**)&g_originalSound);
+        if (s == MH_OK) s = MH_EnableHook(target);
+        Log("steps hook: %s", MH_StatusToString(s));
+    }
     target = exeBase + DELETE_RVA; // only for the log
     if (DetailedLog() && MH_CreateHook(target, (void*)&DeleteDetour, (void**)&g_originalDelete) == MH_OK) MH_EnableHook(target);
     if (s != MH_OK) TurnOff(Feature::Body, "A hook failed");
@@ -687,6 +752,7 @@ static void GiveBack(unsigned char* player)
     At<unsigned char>(player, P_FLAGS) &= ~F_CHANGED; // as the game does after it
     FindAimBones(player);
     g_current = g_chosen = 0;
+    Call<void>(SOUND_RVA);
     Stop("own one");
 }
 
@@ -720,6 +786,7 @@ static void Change(unsigned char* player, void* definition)
     g_next = NONE;
     g_nextBody = 0;
     g_current = g_chosen.load();
+    Call<void>(SOUND_RVA); // goes through SoundDetour()
     Log("body: %s, own one kept at %p", name, At<void*>(player, P_OWN_BODY));
 }
 
@@ -776,6 +843,7 @@ void UpdateBody(bool coop)
         OwnParts(player);
         FindAimBones(player);
         g_current = g_chosen = 0;
+        Call<void>(SOUND_RVA);
         Stop("the game gave the own one back");
         return;
     }
