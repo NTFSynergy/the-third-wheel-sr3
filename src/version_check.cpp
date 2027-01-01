@@ -116,7 +116,7 @@ static const Probe PROBES[] = {
     { 0x007E7140, CALL, 0x007E64F0, HOMIES }, // offered by the phone?
     { 0x007E6513, CALL, 0x007E5240, HOMIES }, // blocked by a mission?
     { 0x007E681C, CALL, 0x0094A140, HOMIES }, // set team
-    { 0x00A41CB3, CALL, 0x00852DF0, HOMIES }, // delete an object
+    { 0x00A41CB3, CALL, 0x00852DF0, HOMIES | BODY }, // delete an object
     { 0x007E72B5, CALL, 0x00848FE0, HOMIES | SUITS }, // text from its hash
     { 0x007E4AB0, LOAD_EAX, 0x056B4CD4, HOMIES }, // number of homies
     { 0x007E5430, LOAD_EAX, 0x056B4CD8, HOMIES }, // of those in the first list
@@ -153,6 +153,14 @@ static const Probe PROBES[] = {
     { 0x0095145E, CALL, 0x004A8DB0, BODY },
     { 0x00950E18, CALL, 0x004A8340, BODY }, // rig of a head
     { 0x00950E2B, CALL, 0x004A8510, BODY }, // it follows the body
+    { 0x00950800, CALL, 0x007412C0, BODY }, // hair and cloth that swing
+    { 0x00951704, CALL, 0x0073FB20, BODY }, // drop them
+    { 0x00950AEF, CALL, 0x008FE860, BODY }, // an item somebody wears
+    { 0x00950B15, CALL, 0x008FAC60, BODY },
+    { 0x00950B30, SET_ECX, 0x05849CD0, BODY },
+    { 0x00950B35, CALL, 0x0047DA60, BODY }, // make it
+    { 0x00950B6B, CALL, 0x009207C0, BODY }, // he wears it
+    { 0x00950B7F, CALL, 0x0047D030, BODY },
     { 0x009E3272, CALL, 0x00BBA400, BODY }, // request a model
     { 0x009E324E, CALL, 0x00BBA530, BODY }, // release it
     { 0x005198DA, CALL, 0x009B85A0, BODY }, // is he in a vehicle

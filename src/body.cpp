@@ -7,6 +7,7 @@
 #include "body.h"
 #include "cheats.h"
 #include "homies.h"
+#include "protect.h"
 #include "suits.h"
 #include "version_check.h"
 
@@ -33,6 +34,15 @@ static const unsigned BONE_PLACE_RVA = 0x004A8280 - BASE; // cdecl(bones, name)
 static const unsigned TWIST_RVA      = 0x004A8CE0 - BASE; // cdecl(rig, bone, other bone, its place, share)
 static const unsigned TWIST_BACK_RVA = 0x004A8C00 - BASE; // cdecl(rig, bone, place of the other, share)
 static const unsigned JOINT_RVA      = 0x004A8DB0 - BASE; // cdecl(rig, bone, place, place of the target)
+static const unsigned NEW_CLOTH_RVA  = 0x007412C0 - BASE; // cdecl(name, rig): hair and cloth that swing, null if none
+static const unsigned FREE_CLOTH_RVA = 0x0073FB20 - BASE; // cdecl(it)
+static const unsigned ITEM_SET_RVA   = 0x008FE860 - BASE; // this = properties, (item, position, orientation, flags)
+static const unsigned ITEM_PLACE_RVA = 0x008FAC60 - BASE; // this = properties, (player's +0x7C)
+static const unsigned CREATE_RVA     = 0x0047DA60 - BASE; // this = object table, (type, properties)
+static const unsigned END_SET_RVA    = 0x0047D030 - BASE; // this = properties
+static const unsigned HOLD_RVA       = 0x009207C0 - BASE; // this = who wears it, (object, bone, -1, 0, 1)
+static const unsigned DELETE_RVA     = 0x00852DF0 - BASE; // cdecl(object, 0, 0)
+static const unsigned OBJECTS_RVA    = 0x05849CD0 - BASE;
 static const unsigned RIGS_RVA = 0x066E9F04 - BASE, RIG_COUNT_RVA = 0x066E9EFA - BASE, RIG_SIZE = 0x3A0, RIG_BONES = 0x14;
 static const unsigned P_FLAGS = 0x1D97, P_OWN_BODY = 0x1DA8; // own body: only while he has another one
 static const unsigned char F_CHANGED = 0x40;
@@ -47,6 +57,19 @@ static const unsigned P_BODY = 0xD24, B_MESH = 0x00, B_RIG = 0x14, BODY_MESH_BON
 static const unsigned P_PERSON = 0xF0; // entry in the list of people
 static const unsigned P_AIM_BONES = 0x1004, AIM_BONE_SIZE = 0x60; // nine, from the spine to the eyes
 static const unsigned P_AIM = 0xED0, P_STANCE = 0x1CC4;
+// Arms and legs for holding weapons and handlebars: three bones each, then their number and
+// how much of it is applied. Read from the definition when a model is loaded.
+static const unsigned P_GRIPS = 0xE40, GRIP_SIZE = 0x14, G_SHARE = 0x0C;
+static const unsigned P_CLOTH = 0xD34, D_CLOTH = 0x10;
+// Parts besides the head, such as hair, hats and the head of a mascot: either an object of its
+// own or a part of the body's model. With P_PARTS above 0 only the listed ones are drawn.
+static const unsigned D_EXTRAS = 0x68, D_EXTRA_LIST = 0x6C;
+static const unsigned P_PARTS = 0x1600, P_EXTRA_SHOWN = 0x1604, P_EXTRAS = 0x1610, P_EXTRA_LIST = 0x1614;
+static const int MOST_EXTRAS = 12;
+static const unsigned EXTRAS_SIZE = P_EXTRA_LIST + MOST_EXTRAS * 4 - P_PARTS;
+struct Extra { const char** item; int part, c8, cC; float from; int flag, c18, bone; float chance; int count; Extra* more; };
+struct ExtraPlace { int c0; float chance; int count; Extra* list; };
+static_assert(sizeof(Extra) == 0x2C && sizeof(ExtraPlace) == 0x10, "as in the game");
 static const unsigned NONE = 0xFFFFFFFF;
 
 static const struct { const char* shown; const char* name; } BODIES[] = {
@@ -91,11 +114,34 @@ static void Release(unsigned& request)
     request = NONE;
 }
 
+// Not at once: what was drawn last may still use the model.
+struct Old { unsigned request; ULONGLONG since; };
+static std::vector<Old> g_old;
+
+static void ReleaseLater(unsigned& request)
+{
+    if (request != NONE) g_old.push_back({ request, GetTickCount64() });
+    request = NONE;
+}
+
+static void ReleaseOld()
+{
+    for (size_t i = 0; i < g_old.size();) {
+        if (GetTickCount64() - g_old[i].since < 1000) { ++i; continue; }
+        Release(g_old[i].request);
+        g_old.erase(g_old.begin() + i);
+    }
+}
+
 struct Head { unsigned rig, number, picture; void* drawn; void* materials[2]; };
 static Head     g_ownHead;
 static void*    g_ownDefinition = nullptr; // null while he is himself
 static unsigned g_headRig = NONE;
 static int      g_aimLines = 0;
+static void*    g_ownCloth = nullptr;
+static unsigned char g_ownExtras[EXTRAS_SIZE];
+struct Handle { unsigned v[2]; };
+static std::vector<Handle> g_items; // objects he wears with the other body
 
 // The order is the game's. The drawn head uses the rig, so neither may be left behind.
 static void TakeOffHead(unsigned char* player)
@@ -115,10 +161,116 @@ static void TakeOffHead(unsigned char* player)
     }
 }
 
-static void OwnHead(unsigned char* player)
+static void TakeOffExtras(unsigned char* player)
+{
+    void*& cloth = At<void*>(player, P_CLOTH);
+    if (cloth) Call<void>(FREE_CLOTH_RVA, cloth); // before its rig goes
+    cloth = nullptr;
+    memset(player + P_PARTS, 0, EXTRAS_SIZE);
+    for (const Handle& h : g_items)
+        if (void* object = ObjectFromHandle(h.v)) Call<void>(DELETE_RVA, object, 0, 0);
+    g_items.clear();
+}
+
+// Bones with which he holds things. With those of another body the left hand drifts off.
+static void SetGrips(unsigned char* player, const unsigned char* definition)
+{
+    const auto small = [&](unsigned at) { return (short)*(const signed char*)(definition + at); };
+    const auto wide = [&](unsigned at) { return *(const short*)(definition + at); };
+    const short bones[4][3] = {
+        { small(0xA9), small(0xAA), wide(0xB4) }, { small(0xAB), small(0xAC), wide(0xB6) },
+        { small(0xA1), small(0xA2), small(0xA5) }, { small(0xA3), small(0xA4), small(0xA7) },
+    };
+    std::string now, before;
+    for (int i = 0; i < 4; ++i) {
+        unsigned char* grip = player + P_GRIPS + i * GRIP_SIZE;
+        for (int k = 0; k < 3; ++k) {
+            short& bone = At<short>(grip, k * 2);
+            before += " " + std::to_string(bone);
+            now += " " + std::to_string(bones[i][k]);
+            bone = bones[i][k];
+        }
+        At<float>(grip, G_SHARE) = 0.0f;
+    }
+    Log("body: bones for holding%s, before%s", now.c_str(), before.c_str());
+}
+
+static void Wear(unsigned char* player, const Extra& extra)
+{
+    // As in the game's own function; it calls the same four for everybody it makes.
+    alignas(16) unsigned char set[0x80] = {};
+    unsigned char flags[4] = { 0, (unsigned char)(extra.flag ? 0x30 : 0x10), 0, 0 };
+    ((void* (__thiscall*)(void*, const void*, void*, void*, void*))(g_base + ITEM_SET_RVA))(
+        set, extra.item, player + 0x40, player + 0x4C, flags);
+    At<unsigned>(set, 0x08) = At<unsigned>(player, 0x08);
+    At<unsigned>(set, 0x0C) = At<unsigned>(player, 0x0C);
+    ((void (__thiscall*)(void*, unsigned))(g_base + ITEM_PLACE_RVA))(set, At<unsigned>(player, 0x7C));
+    void* object = ((void* (__thiscall*)(void*, int, void*))(g_base + CREATE_RVA))(g_base + OBJECTS_RVA, 0x1E, set);
+    if (object) {
+        At<unsigned>(object, 0x180) = At<unsigned>(player, 0x08);
+        At<unsigned>(object, 0x184) = At<unsigned>(player, 0x0C);
+        ((void (__thiscall*)(void*, void*, int, int, int, int))(g_base + HOLD_RVA))(player, object, extra.bone, -1, 0, 1);
+        g_items.push_back({ { At<unsigned>(object, 0x08), At<unsigned>(object, 0x0C) } });
+    }
+    ((void (__thiscall*)(void*))(g_base + END_SET_RVA))(set);
+    Log("body: wears %s on bone %d%s", *extra.item ? *extra.item : "?", extra.bone, object ? "" : ", not made");
+}
+
+static float Chance() { return (float)rand() / (float)RAND_MAX; }
+
+static const Extra* Pick(const Extra* list, int count)
+{
+    float left = Chance();
+    for (int i = 0; list && i < count; ++i) {
+        left -= list[i].chance;
+        if (list[i].chance > 0.0f && left <= 0.0f) return &list[i];
+    }
+    return nullptr;
+}
+
+static void PutOnExtras(unsigned char* player, unsigned char* definition)
+{
+    const unsigned rig = At<unsigned>(At<void*>(player, P_BODY), B_RIG);
+    const char* cloth = At<const char*>(definition, D_CLOTH);
+    void* made = cloth && *cloth ? Call<void*>(NEW_CLOTH_RVA, cloth, rig) : nullptr;
+    if (made) At<unsigned>(made, 0x38) |= 8;
+    At<void*>(player, P_CLOTH) = made;
+
+    const auto add = [&](const Extra* extra) {
+        int& count = At<int>(player, P_EXTRAS);
+        if (!extra || count >= MOST_EXTRAS) return;
+        At<const Extra*>(player, P_EXTRA_LIST + count * 4) = extra;
+        At<unsigned char>(player, P_EXTRA_SHOWN + count) = 1;
+        ++count;
+        if (extra->item) Wear(player, *extra);
+        else if (extra->part >= 0) { ++At<int>(player, P_PARTS); Log("body: part %d of the model", extra->part); }
+    };
+    const ExtraPlace* places = At<const ExtraPlace*>(definition, D_EXTRA_LIST);
+    const int count = places ? At<int>(definition, D_EXTRAS) : 0;
+    for (int i = 0; i < count; ++i) {
+        if (places[i].chance <= 0.0f || Chance() > places[i].chance) continue;
+        const Extra* extra = Pick(places[i].list, places[i].count);
+        add(extra);
+        if (extra) add(Pick(extra->more, extra->count));
+    }
+    Log("body: swinging parts \"%s\"%s, %d places for extras, %d used", cloth ? cloth : "", made ? "" : " none", count,
+        At<int>(player, P_EXTRAS));
+}
+
+// Everything that belongs to the body he has now, before that body goes.
+static void TakeOffAll(unsigned char* player)
+{
+    TakeOffExtras(player);
+    TakeOffHead(player);
+}
+
+static void OwnParts(unsigned char* player)
 {
     if (!g_ownDefinition) return;
-    TakeOffHead(player);
+    TakeOffAll(player);
+    At<void*>(player, P_CLOTH) = g_ownCloth;
+    memcpy(player + P_PARTS, g_ownExtras, EXTRAS_SIZE);
+    SetGrips(player, (unsigned char*)g_ownDefinition);
     At<void*>(player, P_DEFINITION) = g_ownDefinition;
     At<void*>(player, P_DRAWN_HEAD) = g_ownHead.drawn;
     for (int i = 0; i < 2; ++i) At<void*>(player, P_MATERIALS[i]) = g_ownHead.materials[i];
@@ -137,6 +289,11 @@ static void PutOnHead(unsigned char* player, unsigned char* definition)
                       At<void*>(player, P_DRAWN_HEAD), { At<void*>(player, P_MATERIALS[0]), At<void*>(player, P_MATERIALS[1]) } };
         At<void*>(player, P_DRAWN_HEAD) = nullptr;
         for (unsigned where : P_MATERIALS) At<void*>(player, where) = nullptr;
+        g_ownCloth = At<void*>(player, P_CLOTH);
+        At<void*>(player, P_CLOTH) = nullptr;
+        memcpy(g_ownExtras, player + P_PARTS, EXTRAS_SIZE);
+        memset(player + P_PARTS, 0, EXTRAS_SIZE);
+        Log("body: own swinging parts %p, %d extras", g_ownCloth, At<int>(g_ownExtras, P_EXTRAS - P_PARTS));
         Log("body: own head %d, rig %X, picture %d, %d in the list, drawn %p", (int)g_ownHead.number, g_ownHead.rig,
             (int)g_ownHead.picture, At<int>(g_ownDefinition, D_HEADS), g_ownHead.drawn);
     }
@@ -294,13 +451,13 @@ static void Stop(const char* why)
     Release(g_next);
     g_nextBody = 0;
     g_chosen = g_current.load();
-    if (!g_current) { Release(g_request); Dress(); }
+    if (!g_current) { ReleaseLater(g_request); Dress(); }
 }
 
 static void GiveBack(unsigned char* player)
 {
     Log("body: giving the own one back"); // first, in case it crashes
-    OwnHead(player);
+    OwnParts(player);
     Log("body: head off");
     Call<void>(GIVE_BACK_RVA, (void*)player, 1);
     At<unsigned char>(player, P_FLAGS) &= ~F_CHANGED; // as the game does after it
@@ -315,16 +472,21 @@ static void Change(unsigned char* player, void* definition)
     unsigned hash = 0;
     ((unsigned* (__thiscall*)(unsigned*, const char*, int, int))(g_base + HASH_RVA))(&hash, name, 0, -1);
     Log("body: %s, mesh \"%s\", %d heads, changing", name, At<const char*>(definition, D_NAME), At<int>(definition, D_HEADS));
+    if (g_ownDefinition) TakeOffAll(player); // of the person before; the change frees that body
     if (!(Call<unsigned>(CHANGE_RVA, (void*)player, hash, At<unsigned>(g_base, NO_HASH_RVA), 0) & 0xFF)) {
-        Stop("the game did not change it");
+        Log("body: the game did not change it");
+        if (g_current) GiveBack(player); // his head is off already
+        else Stop("own one");
         return;
     }
     PutOnHead(player, (unsigned char*)definition);
+    SetGrips(player, (unsigned char*)definition);
+    PutOnExtras(player, (unsigned char*)definition);
     SetUpLimbs(player);
     CompareBones(player);
     FindAimBones(player);
     g_aimLines = 40;
-    Release(g_request); // of the body before, now gone
+    ReleaseLater(g_request); // of the body before, now gone
     g_request = g_next;
     g_next = NONE;
     g_nextBody = 0;
@@ -336,15 +498,17 @@ void UpdateBody(bool coop)
 {
     unsigned char* player = GetCurrentPlayer();
     if (!g_base || !player) return;
+    ReleaseOld();
     if (g_newPlayer.exchange(false) && (g_current || g_chosen)) { // he was made again, with his own body
         g_ownDefinition = nullptr; // gone with the player before, the rig of the head too
         g_headRig = NONE;
+        g_items.clear(); // went with him
         g_current = g_chosen = 0;
         Stop("own one after a load");
         return;
     }
     if (g_current && !At<void*>(player, P_OWN_BODY)) {
-        OwnHead(player);
+        OwnParts(player);
         FindAimBones(player);
         g_current = g_chosen = 0;
         Stop("the game gave the own one back");
