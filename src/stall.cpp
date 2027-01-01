@@ -9,8 +9,8 @@
 void Log(const char* fmt, ...); // main.cpp
 
 static const unsigned BASE = 0x00400000, CODE_END_RVA = 0x01000000 - BASE;
-static const unsigned STALL = 400, AGAIN = 800; // ms
-static const int SAMPLES = 4, STACK_COPY = 2000;
+static const unsigned STALL = 300, AGAIN = 200; // ms
+static const int SAMPLES = 10, STACK_COPY = 2000;
 
 static unsigned char* g_base = nullptr;
 static std::atomic<ULONGLONG> g_lastTick(0), g_until(0);
