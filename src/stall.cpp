@@ -7,7 +7,7 @@
 #include <map>
 #include <vector>
 #include "cheats.h"
-#include "debris.h"
+#include "collisions.h"
 #include "protect.h"
 #include "settings.h"
 #include "stall.h"
@@ -351,7 +351,7 @@ void StartCrashLog(unsigned char* exeBase)
 void StallTick()
 {
     Beat(g_tick);
-    if (g_tellWorld.exchange(false) && GetCurrentPlayer() && Works(Feature::Core)) { TellWorld(); TellDebris(); }
+    if (g_tellWorld.exchange(false) && GetCurrentPlayer() && Works(Feature::Core)) { TellWorld(); TellCollisions(); }
 }
 void StallPicture()
 {

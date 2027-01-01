@@ -63,6 +63,8 @@ static const Probe PROBES[] = {
     { 0x009D08B8, CALL, 0x009BC6C0, FIRE_RATE }, // heat after a shot, there too
     { 0x00519CB3, CALL, 0x00701830, WORLD }, // is he hated
     { 0x00758AF1, CALL, 0x00C23210, WORLD }, // a body that never moves
+    { 0x00C29CDB, CALL, 0x00D5F2F0, WORLD }, // a pair that may touch
+    { 0x00C4F32C, CALL, 0x00D5F910, WORLD }, // the same for something fast
     { 0x00E8F522, CALL, 0x00E8D290, WORLD }, // clock of a screen of the interface
     { 0x0090D9D3, CALL, 0x0090F900, WORLD }, // wanted cars
     { 0x0090BA86, CALL, 0x0090F680, WORLD }, // wanted pedestrians

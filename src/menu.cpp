@@ -774,10 +774,10 @@ static void DrawWorld(const std::vector<GameCheat>& cheats)
         static const char* const HATE[] = { "As in the story", "Never" };
         if (Choice("Passers-by hate you", M.neverHated, HATE, "Late in the story some attack you. Never: the story itself stays as it is"))
             PostCommand(Command::NeverHated, M.neverHated);
-        static bool debris = false;
-        if (Toggle("Stop loose debris", debris, "Test: pieces thrown around by effects stand still after 3 seconds. For when the game gets very slow")) {
-            debris = !debris;
-            PostCommand(Command::StopDebris, debris);
+        static bool costly = false;
+        if (Toggle("Stop what slows the game", costly, "Test: an object whose collisions take far too long stands still, not vehicles or people. For when the game gets very slow")) {
+            costly = !costly;
+            PostCommand(Command::StopCostly, costly);
         }
     }
     static const char* const CROWD_NAMES[] = { "Normal", "x1.5", "x2", "x3", "None", "Half" };

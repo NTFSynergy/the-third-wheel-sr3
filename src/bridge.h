@@ -26,7 +26,7 @@ enum class Command {
     NoRegeneration,                // i = 0 or 1
     IgnoreResistance,              // i = 0 or 1
     NeverHated,                    // i = 0 or 1
-    StopDebris,                    // i = 0 or 1
+    StopCostly,                    // i = 0 or 1
     GoToCollectible,               // i = kind, 0 = any
     RespectGain,                   // f = factor
     RespectLevel,                  // i = level from 1
