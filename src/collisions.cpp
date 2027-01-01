@@ -10,7 +10,6 @@
 #include "MinHook.h"
 #include "collisions.h"
 #include "protect.h"
-#include "settings.h"
 
 void Log(const char* fmt, ...); // main.cpp
 
@@ -27,25 +26,26 @@ static const unsigned B_WORLD = 0x08, B_COLLIDABLE = 0x10, B_QUALITY = 0x2A, B_L
 static const int      DRIVEN = 4, NEVER_MOVES = 5; // motion; below 4 the physics moves it
 static const int      OBJECT_HANDLE = 1;
 static const unsigned O_KIND = 0x34;
-static const int      VEHICLE = 0x07, PERSON = 0x22, NOBODY = -1;
+static const int      SCENERY = 0x05, NOBODY = -1;
 static const unsigned SET_MOTION_RVA = 0x00C23210 - BASE; // this = body, (motion, 1, 0)
 static const unsigned SPAN = 1000;       // ms
-// Shares of the time: too much for one body, and how little is enough while all pairs together need MUCH.
-static const double   TOO_MUCH = 0.1, MUCH = 0.3, SMALL = 0.02;
+// One piece of scenery is too much with this share of the time and this share of all pairs.
+static const double   TOO_MUCH = 0.3, MOST = 0.5;
+static const unsigned TELL_AGAIN = 30000; // ms
 
 namespace {
 struct Cost { long long time = 0, worst = 0; int calls = 0; };
 typedef std::pair<void*, void*> Pair;      // collidables, may be gone by the time they are looked at
 typedef std::map<Pair, Cost> Costs;
 struct Thing { void* body; const void* owner; int kind; unsigned handle[2]; };
+struct Fixed { int again = 0; ULONGLONG told = 0; };
 }
 
 static unsigned char* g_base = nullptr;
-static std::atomic<bool> g_measure(false);
 static std::atomic_flag g_lock = ATOMIC_FLAG_INIT; // the physics may use more than one thread
 static Costs g_costs, g_last;              // now, and the last full second
 static ULONGLONG g_lastSpan = 0;
-static bool g_stop = false;
+static std::map<std::pair<unsigned, unsigned>, Fixed> g_fixed; // scenery by its handle
 static void* g_originalPair = nullptr;
 static void* g_originalFast = nullptr;
 
@@ -63,7 +63,6 @@ typedef void (__cdecl* PairFn)(void*, void*, void*, void*, void*, void*);
 
 static void Timed(PairFn original, void* pair, void* b, void* c, void* d, void* e, void* f)
 {
-    if (!g_measure) { original(pair, b, c, d, e, f); return; }
     const Pair key(At<void*>(pair, P_FIRST), At<void*>(pair, P_SECOND)); // the pair may be gone afterwards
     const long long start = Now();
     original(pair, b, c, d, e, f);
@@ -83,7 +82,6 @@ static void __cdecl FastDetour(void* a, void* b, void* c, void* d, void* e, void
 void StartCollisions(unsigned char* exeBase)
 {
     g_base = exeBase;
-    g_measure = DetailedLog();
     MH_STATUS s = MH_CreateHook(g_base + PAIR_RVA, (LPVOID)&PairDetour, &g_originalPair);
     if (s == MH_OK) s = MH_CreateHook(g_base + FAST_PAIR_RVA, (LPVOID)&FastDetour, &g_originalFast);
     if (s == MH_OK) s = MH_EnableHook(g_base + PAIR_RVA);
@@ -114,47 +112,69 @@ static std::map<void*, Thing> Things()
     return things;
 }
 
-void StopCostly(bool on)
+static bool IsLoose(const Thing& thing) { return thing.kind == SCENERY && At<unsigned char>(thing.body, B_MOTION) < DRIVEN; }
+
+static void Fix(const Thing& thing)
 {
-    g_stop = on;
-    g_measure = on || DetailedLog();
-    Log("collisions: %s", on ? "what needs too long stands still" : "as in the game");
-    TellCollisions();
+    ((void (__thiscall*)(void*, int, int, int))(g_base + SET_MOTION_RVA))(thing.body, NEVER_MOVES, 1, 0);
 }
 
-static void StopThem()
+// The one piece of scenery that takes most of the time, if there is one.
+static void FindCulprit()
 {
     std::map<void*, long long> each;
     long long all = 0;
     for (const auto& cost : g_last) { all += cost.second.time; each[cost.first.first] += cost.second.time; each[cost.first.second] += cost.second.time; }
-    const double limit = g_lastSpan * (Ms(all) > g_lastSpan * MUCH ? SMALL : TOO_MUCH);
-    bool any = false;
-    for (const auto& one : each) any = any || Ms(one.second) > limit;
-    if (!any) return;
-    static int told = 0;
+    if (Ms(all) <= g_lastSpan * TOO_MUCH) return;
     for (const auto& thing : Things()) {
         const auto cost = each.find(thing.first);
-        if (cost == each.end() || Ms(cost->second) <= limit) continue;
-        if (At<unsigned char>(thing.second.body, B_MOTION) >= DRIVEN || thing.second.kind == VEHICLE || thing.second.kind == PERSON) continue;
-        ((void (__thiscall*)(void*, int, int, int))(g_base + SET_MOTION_RVA))(thing.second.body, NEVER_MOVES, 1, 0);
+        if (cost == each.end() || !IsLoose(thing.second) || Ms(cost->second) <= g_lastSpan * TOO_MUCH || cost->second <= all * MOST) continue;
+        Fix(thing.second);
         const float* at = &At<float>(thing.second.body, B_PLACE);
-        if (++told <= 60) Log("collisions: stopped %02X %08X %08X at %.1f %.1f %.1f, needed %.0f ms in %u ms", thing.second.kind & 0xFF,
-                              thing.second.handle[0], thing.second.handle[1], at[0], at[1], at[2], Ms(cost->second), (unsigned)g_lastSpan);
+        Log("scenery: %08X %08X at %.1f %.1f %.1f was loose and slowed the game down, fixed in its place. Its collisions took %.0f of %u ms, %.0f %% of all",
+            thing.second.handle[0], thing.second.handle[1], at[0], at[1], at[2], Ms(cost->second), (unsigned)g_lastSpan, cost->second * 100.0 / all);
+        g_fixed[{ thing.second.handle[0], thing.second.handle[1] }].told = GetTickCount64();
+        return;
     }
+}
+
+// The game makes it loose again now and then. No need to measure it a second time.
+static void KeepFixed()
+{
+    if (g_fixed.empty()) return;
+    const ULONGLONG now = GetTickCount64();
+    std::map<std::pair<unsigned, unsigned>, Fixed> still;
+    for (const auto& thing : Things()) {
+        const auto known = g_fixed.find({ thing.second.handle[0], thing.second.handle[1] });
+        if (known == g_fixed.end() || thing.second.kind != SCENERY) continue;
+        Fixed& fixed = known->second;
+        if (IsLoose(thing.second)) { Fix(thing.second); ++fixed.again; }
+        if (fixed.again && now - fixed.told > TELL_AGAIN) {
+            Log("scenery: %08X %08X came loose again, fixed %d more times", known->first.first, known->first.second, fixed.again);
+            fixed.again = 0;
+            fixed.told = now;
+        }
+        still[known->first] = fixed;
+    }
+    for (const auto& fixed : g_fixed)
+        if (!still.count(fixed.first)) Log("scenery: %08X %08X is gone, fixed %d more times", fixed.first.first, fixed.first.second, fixed.second.again);
+    g_fixed.swap(still);
 }
 
 void UpdateCollisions(bool coop)
 {
     static ULONGLONG start = 0;
+    if (!g_base) return;
+    if (!coop) KeepFixed();
     const ULONGLONG now = GetTickCount64();
-    if (!g_base || !g_measure || now - start < SPAN) return;
+    if (now - start < SPAN) return;
     g_lastSpan = now - start;
     start = now;
     g_last.clear();
     while (g_lock.test_and_set(std::memory_order_acquire)) {}
     g_last.swap(g_costs);
     g_lock.clear(std::memory_order_release);
-    if (g_stop && !coop) StopThem();
+    if (!coop) FindCulprit();
 }
 
 static std::string Describe(const std::map<void*, Thing>& things, void* collidable)
