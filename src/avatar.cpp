@@ -88,7 +88,7 @@ static const unsigned MISSION_SOUNDS_RVA = 0x006D0F90 - BASE; // cdecl(), a miss
 static const unsigned MISSION_NAME = 0x18;                   // in the mission, its sounds have the same name
 static const unsigned BANK_COUNT = 0x08, BANK_PLACES = 0xA0; // in that object
 static const unsigned BANK_SIZE = 0x40, BANK_NUMBER = 0x0C, BANK_STATE = 0x10;
-enum { BANK_LOADED = 1, BANK_PLAYS = 2 }; // 2: to be freed, but something still plays
+enum { BANK_LOADS = 1, BANK_LOADED = 2 }; // 3: on its way out. Stays loaded as long as something plays
 // A load throws out every archive and waits for its last user, which would be us.
 static const unsigned PUMP_RVA   = 0x00DB3BE0 - BASE; // cdecl(one only, ?): moves archives on, also called in such a wait
 static const unsigned THROW_RVA  = 0x00DB7A00 - BASE; // cdecl(archive): waits until nobody uses it, then removes it
@@ -172,7 +172,7 @@ static void LoadSounds()
     const bool loaded = Bank(BANK_LOAD_RVA, number);
     const int state = BankState(number);
     // Still there from the last time: ours again, unless a mission has it.
-    if (loaded || (state == BANK_LOADED && !At<void*>(g_base, MISSION_RVA))) g_bank = number;
+    if (loaded || ((state == BANK_LOADS || state == BANK_LOADED) && !At<void*>(g_base, MISSION_RVA))) g_bank = number;
     Log("bahamut: sounds %s, state %d", loaded ? "loaded" : g_bank ? "still there" : "not loaded", state);
 }
 
@@ -182,7 +182,7 @@ static void UnloadSounds() { if (g_bank) g_bankDue = GetTickCount64() + 5000; }
 static void FreeSounds(bool wait)
 {
     Bank(BANK_UNLOAD_RVA, g_bank);
-    for (int i = 0; wait && i < 50 && BankState(g_bank) == BANK_PLAYS; ++i) { Sleep(2); Bank(BANK_UNLOAD_RVA, g_bank); }
+    for (int i = 0; wait && i < 50 && BankState(g_bank) == BANK_LOADED; ++i) { Sleep(2); Bank(BANK_UNLOAD_RVA, g_bank); }
     Log("bahamut: sounds freed, state %d", BankState(g_bank));
     g_bank = 0;
     g_bankDue = 0;
