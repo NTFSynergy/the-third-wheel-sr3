@@ -24,7 +24,9 @@ static const int MOST_FOLLOWERS = 5; // a party in this game has room for six, t
 // Any thread.
 void* DefinitionOf(const char* person); // from character.xtbl, null if there is no such person
 std::vector<Homie> ReadHomies();
-std::vector<std::string> ReadPeople(); // from character.xtbl, empty name: cannot be created
+std::vector<std::string> ReadPeople(); // from character.xtbl, empty name: not for the menu
+struct Person { int index; std::string label; }; // index in ReadPeople()
+std::vector<Person> ReadPeopleList(); // in the order of the menu
 Party ReadParty();
 
 void StartHomies(unsigned char* exeBase); // after StartProtectHooks()
@@ -46,7 +48,6 @@ struct PersonFacts {
     unsigned char state[3], body;
 };
 bool CanTestPeople(); // on foot and no mission
-bool DidNotFollow(const char* name); // when tried without a weapon
 const char* TestPerson(int index, const float (&at)[3], unsigned (&handle)[2]); // what went wrong, or null
 PersonFacts FactsOf(const unsigned (&handle)[2], int index);
 void RemovePerson(const unsigned (&handle)[2]);

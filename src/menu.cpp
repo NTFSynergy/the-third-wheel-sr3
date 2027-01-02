@@ -743,6 +743,13 @@ static bool Offer(const char* name, const char* verb, const char* help, bool ful
     return false;
 }
 
+static const char* HelpFor(const std::string& person)
+{
+    if (person == "Dysfunctional Tiger") return "Follows you. The game has no animations for a walking tiger";
+    if (person == "Saints gang member") return "Follows you. The game picks one from your gang";
+    return "Follows you, usually armed. Zombies and brutes fight with their hands";
+}
+
 static void DrawHomies()
 {
     const Need need(Feature::Homies);
@@ -774,10 +781,8 @@ static void DrawHomies()
     for (int i = 0; i < (int)homies.size(); ++i)
         if (homies[i].usable && !homies[i].here && Offer(homies[i].label.c_str(), "Call", "Appears next to you and follows you", full, fullHelp))
             PostCommand(Command::CallHomie, i);
-    const std::vector<std::string> people = ReadPeople();
-    for (int i = 0; i < (int)people.size(); ++i)
-        if (!people[i].empty() && Offer(people[i].c_str(), "Spawn", "Follows you with the weapon the game gives them, or a pistol. May look or act odd", full, fullHelp))
-            PostCommand(Command::SpawnGuard, i);
+    for (const Person& p : ReadPeopleList())
+        if (Offer(p.label.c_str(), "Spawn", HelpFor(p.label), full, fullHelp)) PostCommand(Command::SpawnGuard, p.index);
 }
 
 // One of several factors of the game's own value.

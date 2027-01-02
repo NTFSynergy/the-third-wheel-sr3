@@ -41,7 +41,7 @@ std::string g_stay, g_unarmed;
 FILE* Open(const char* mode)
 {
     char path[MAX_PATH];
-    return SettingsPath(path, ".people2.tsv") ? fopen(path, mode) : NULL;
+    return SettingsPath(path, ".people3.tsv") ? fopen(path, mode) : NULL;
 }
 
 // At once, so that it is there after a crash.
@@ -167,13 +167,13 @@ void Look(Place& place, const float* here)
     place.who = -1;
 }
 
-// After a crash those who were there come one by one. Then those who did not follow without a weapon.
+// After a crash those who were there come one by one.
 int Next()
 {
-    for (const int turn : { 0, 1, 2 })
+    for (const bool alone : { true, false })
         for (int i = 0; i < (int)g_all.size(); ++i) {
             const Entry& e = g_all[i];
-            if (e.name.empty() || e.done || (e.open > 0 ? 0 : DidNotFollow(e.name.c_str()) ? 1 : 2) != turn) continue;
+            if (e.name.empty() || e.done || (e.open > 0) != alone) continue;
             bool here = false;
             for (const Place& p : g_places) here = here || p.who == i;
             if (!here) return i;
