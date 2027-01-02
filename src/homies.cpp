@@ -28,6 +28,12 @@ static const unsigned TEXT_RVA      = 0x00848FE0 - BASE; // cdecl(hash)
 static const unsigned OWNS_DLC_RVA  = 0x004821F0 - BASE;
 static const unsigned IS_DEAD_RVA   = 0x0096E960 - BASE; // cdecl(human)
 
+// Gives somebody what the tables say for their rank and team. The game does it for everybody
+// it spawns itself, but not for those made with homie_create.
+static const unsigned ARM_RVA       = 0x009D2A90 - BASE; // thiscall(human, 0)
+static const unsigned WEAPON_RVA    = 0x00B800B0 - BASE; // cdecl(name), weapon type or null
+static const unsigned ADD_RVA       = 0x006018C0 - BASE; // thiscall(what he carries, weapon type, ammo, take it in the hand, 0)
+
 // Two lists of homies. Other mods move the first one, so its place comes from the code.
 static const unsigned HOMIES_IN_CODE_RVA = 0x007E7F77 - BASE;
 static const unsigned HOMIES_TOTAL_RVA   = 0x056B4CD4 - BASE, HOMIES_FIRST_RVA = 0x056B4CD8 - BASE;
@@ -51,16 +57,28 @@ static const unsigned TYPES_RVA = 0x061EE7E0 - BASE, O_TYPE = 0x34, T_FLAGS = 0x
 static const unsigned C_WOMAN = 0x18, C_TEAM = 0x24, C_FLAGS = 0x48, IS_BRUTE = 0x01, R_LEVEL = 0x08; // person
 static const unsigned D_BUILD = 0x1C;  // definition
 static const unsigned P_AI = 0x500, P_AI_FLAG = 0x504, P_BODY_KIND = 0x1C8; // human
-// Tried in the game, every one twice: they appear but do not follow, most of them brutes.
+// Tried in the game, every one twice: they appear but do not follow. The game picks the behaviour of its
+// people by weapon, team and rank, and that of Killbane for example has no following in it.
 static const char* const STAY[] = {
     "npc_Brute", "npc_Brute_flamethrower", "npc_Brute_minigun", "npc_Brute_space", "npc_hos_Brutella", "npc_target_4A",
     "npc_zombie_brute", "npc_zombie_Civ_brute", "npc_Killbane", "npc_Killbane_blk_nomask", "npc_Killbane_flamboyant",
     "npc_Killbane_nomask", "npc_Killbane_scifi", "npc_Killbane_wrestling", "npc_Matt_Miller_Avatar", "npc_Saints_Avatar",
-    "npc_kwilanna", "npc_ped_genki", "npc_ped_youngfemalt05_fw_h",
+    "npc_ped_genki", "npc_ped_youngfemalt05_fw_h",
 };
-static bool Stays(const char* name)
+// Leftovers of the developers: no body, or a broken one.
+static const char* const BROKEN[] = { "StyleTest_PC", "StyleTest_PC_MP2", "npc_distant_human" };
+
+bool DidNotFollow(const char* name)
 {
     for (const char* one : STAY) if (_stricmp(one, name) == 0) return true;
+    return false;
+}
+
+static bool LeftOut(const char* name)
+{
+    // Listed for the test, they may follow now that people get a weapon.
+    if (!DetailedLog() && DidNotFollow(name)) return true;
+    for (const char* one : BROKEN) if (_stricmp(one, name) == 0) return true;
     return false;
 }
 
@@ -160,13 +178,13 @@ static void Load()
         const char* name = At<const char*>(p, C_NAME);
         const bool good = name && Complete(p);
         incomplete += !good;
-        const bool stays = good && Stays(name);
+        const bool stays = good && LeftOut(name);
         left += stays;
         names.push_back(good && !stays ? std::string(name, strnlen(name, 64)) : std::string());
         line += " " + (stays ? std::string(name) + "(left out)" : good ? names.back() : std::to_string(i) + "?");
         if (line.size() > 150 || i == people - 1) { if (DetailedLog()) Log("people:%s", line.c_str()); line.clear(); }
     }
-    Log("homies: %d, people: %d, %d of them not complete, %d do not follow", (int)homies.size(), people, incomplete, left);
+    Log("homies: %d, people: %d, %d of them not complete, %d left out", (int)homies.size(), people, incomplete, left);
     g_locked.assign(homies.size(), false);
     std::lock_guard<std::mutex> guard(g_lock);
     g_homies.swap(homies);
@@ -257,6 +275,8 @@ void SetFollowerLimit(int limit)
     Log("follower limit: %d (0 = as in the game)", limit);
 }
 
+static void Arm(void* human, const char* name);
+
 void CallHomie(int index)
 {
     unsigned char* player = GetCurrentPlayer();
@@ -288,8 +308,28 @@ void CallHomie(int index)
         At<int>(homie, H_STATE) = STATE_NONE;
     }
     if (!body) { Log("homie %s: the game did not create him", name); return; }
+    if (!again) Arm(body, name);
     SetTeam(body);
     Log("homie %s: %s, state %d", name, Join(player, body) ? "follows" : "does NOT follow", At<int>(homie, H_STATE));
+}
+
+static std::string Carries(void* human);
+static bool IsBrute(unsigned char* person);
+
+// Right after they are made, while they still have their own team: the tables go by it.
+static void Arm(void* human, const char* name)
+{
+    unsigned char* person = At<unsigned char*>(human, P_PERSON);
+    if (!person || Carries(human) != "nothing") return;
+    ((void (__thiscall*)(void*, int))(g_base + ARM_RVA))(human, 0);
+    std::string now = Carries(human);
+    // Most passers-by get nothing, and without a weapon they cannot fight. Brutes do not need one.
+    void* pistol = now == "nothing" && !IsBrute(person) ? Call<void*>(WEAPON_RVA, "Pistol-Gang") : nullptr;
+    if (pistol) {
+        ((void (__thiscall*)(void*, void*, int, int, int))(g_base + ADD_RVA))((char*)human + P_CARRIES, pistol, 5000, 0, 0);
+        now = Carries(human) + " (from us)";
+    }
+    Log("%s: gets %s", name, now.c_str());
 }
 
 // Somebody who is no homie.
@@ -305,6 +345,8 @@ static void* CreatePerson(unsigned char* player, int index, const float* place =
     void* body = Create(player, record, place);
     if (!body) return nullptr;
     At<unsigned char>(body, P_BITS) &= (unsigned char)~IS_HOMIE;
+    if (DetailedLog() && At<unsigned char*>(body, P_PERSON) != person) Log("person %s: became %s", At<const char*>(person, C_NAME), NameOf(body).c_str());
+    Arm(body, At<const char*>(person, C_NAME));
     SetTeam(body);
     return body;
 }

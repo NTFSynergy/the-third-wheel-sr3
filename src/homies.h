@@ -46,6 +46,7 @@ struct PersonFacts {
     unsigned char state[3], body;
 };
 bool CanTestPeople(); // on foot and no mission
+bool DidNotFollow(const char* name); // when tried without a weapon
 const char* TestPerson(int index, const float (&at)[3], unsigned (&handle)[2]); // what went wrong, or null
 PersonFacts FactsOf(const unsigned (&handle)[2], int index);
 void RemovePerson(const unsigned (&handle)[2]);

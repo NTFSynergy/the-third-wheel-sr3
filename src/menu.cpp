@@ -776,7 +776,7 @@ static void DrawHomies()
             PostCommand(Command::CallHomie, i);
     const std::vector<std::string> people = ReadPeople();
     for (int i = 0; i < (int)people.size(); ++i)
-        if (!people[i].empty() && Offer(people[i].c_str(), "Spawn", "Follows you. May look or act odd", full, fullHelp))
+        if (!people[i].empty() && Offer(people[i].c_str(), "Spawn", "Follows you with the weapon the game gives them, or a pistol. May look or act odd", full, fullHelp))
             PostCommand(Command::SpawnGuard, i);
 }
 
