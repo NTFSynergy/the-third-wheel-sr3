@@ -202,6 +202,7 @@ static const Probe PROBES[] = {
     { 0x00900FB9, CALL, 0x006CDF70, BODY }, // archive of the mission that runs
     { 0x00A732F8, CALL, 0x00853760, BODY }, // unload the model of something
     { 0x006D1022, CALL, 0x0048A830, BODY }, // sounds of a mission
+    { 0x006D7704, CALL, 0x006D0F90, BODY }, // it loads them
     { 0x006D1075, CALL, 0x0048AAD0, BODY }, // the same, off
     { 0x00560989, CALL, 0x004897D0, BODY }, // sound name to number
     { 0x00DB4230, CALL, 0x00DB3BE0, BODY }, // archives: move on

@@ -84,7 +84,11 @@ static const unsigned MISSION_BANK_RVA = 0x006D1022 - BASE; // where a mission l
 static const unsigned BANK_LOAD_RVA   = 0x0048A830 - BASE; // this = that object, (number of the name), 1 if it did
 static const unsigned BANK_UNLOAD_RVA = 0x0048AAD0 - BASE; // the same way
 static const unsigned SOUND_NAME_RVA  = 0x004897D0 - BASE; // cdecl(name): its number
-static const char* const BANKS[] = { "m16", "mission_m16", "m16_mission", "mis_m16", "sfx_m16", "avatar" }; // the name is a guess
+static const unsigned MISSION_SOUNDS_RVA = 0x006D0F90 - BASE; // cdecl(), a mission loads them
+static const unsigned MISSION_NAME = 0x18;                   // in the mission, its sounds have the same name
+static const unsigned BANK_COUNT = 0x08, BANK_PLACES = 0xA0; // in that object
+static const unsigned BANK_SIZE = 0x40, BANK_NUMBER = 0x0C, BANK_STATE = 0x10;
+enum { BANK_LOADED = 1, BANK_PLAYS = 2 }; // 2: to be freed, but something still plays
 // A load throws out every archive and waits for its last user, which would be us.
 static const unsigned PUMP_RVA   = 0x00DB3BE0 - BASE; // cdecl(one only, ?): moves archives on, also called in such a wait
 static const unsigned THROW_RVA  = 0x00DB7A00 - BASE; // cdecl(archive): waits until nobody uses it, then removes it
@@ -136,34 +140,68 @@ static int Move(const char* name) { return (short)Call<int>(MOVE_RVA, name); }
 
 // ---- The sounds of the mission ----
 
-static unsigned g_bank = 0;
-static void*    g_banks = nullptr;
+static unsigned  g_bank = 0;    // ours, a mission has not taken it over
+static ULONGLONG g_bankDue = 0; // when to free it
+static void*     g_banks = nullptr;
+static void (__cdecl* g_originalMissionSounds)() = nullptr;
 
 static bool Bank(unsigned rva, unsigned number)
 {
     return (((unsigned (__thiscall*)(void*, unsigned))(g_base + rva))(g_banks, number) & 0xFF) != 0;
 }
 
+static int BankState(unsigned number)
+{
+    const unsigned count = At<unsigned>(g_banks, BANK_COUNT);
+    const char* places = At<const char*>(g_banks, BANK_PLACES);
+    for (unsigned i = 0; places && i < count && i < 16; ++i)
+        if (At<unsigned>(places + i * BANK_SIZE, BANK_NUMBER) == number) return At<int>(places + i * BANK_SIZE, BANK_STATE);
+    return -1;
+}
+
 static void LoadSounds()
 {
-    if (g_bank) return;
+    g_bankDue = 0;
+    if (g_bank || !g_originalMissionSounds) return;
     if (!g_banks) {
         const unsigned char* call = g_base + MISSION_BANK_RVA; // mov ecx, object, just before it
         for (int back : { 5, 6 }) if (!g_banks && call[-back] == 0xB9) g_banks = At<void*>(call - back, 1);
         if (!g_banks) { Log("bahamut: no sounds, the code before the call is %02X %02X %02X %02X %02X %02X", call[-6], call[-5], call[-4], call[-3], call[-2], call[-1]); return; }
     }
-    for (const char* name : BANKS) {
-        const unsigned number = Call<unsigned>(SOUND_NAME_RVA, name);
-        const bool loaded = Bank(BANK_LOAD_RVA, number);
-        Log("bahamut: sounds %s (%08X)%s", name, number, loaded ? " loaded" : ": none, or no room");
-        if (loaded) { g_bank = number; return; }
-    }
+    const unsigned number = Call<unsigned>(SOUND_NAME_RVA, (const char*)MISSION);
+    const bool loaded = Bank(BANK_LOAD_RVA, number);
+    const int state = BankState(number);
+    // Still there from the last time: ours again, unless a mission has it.
+    if (loaded || (state == BANK_LOADED && !At<void*>(g_base, MISSION_RVA))) g_bank = number;
+    Log("bahamut: sounds %s, state %d", loaded ? "loaded" : g_bank ? "still there" : "not loaded", state);
 }
 
-static void UnloadSounds()
+// Not at once: a mission that starts right now may be his, and needs them.
+static void UnloadSounds() { if (g_bank) g_bankDue = GetTickCount64() + 5000; }
+
+static void FreeSounds(bool wait)
 {
-    if (g_bank) Bank(BANK_UNLOAD_RVA, g_bank);
+    Bank(BANK_UNLOAD_RVA, g_bank);
+    for (int i = 0; wait && i < 50 && BankState(g_bank) == BANK_PLAYS; ++i) { Sleep(2); Bank(BANK_UNLOAD_RVA, g_bank); }
+    Log("bahamut: sounds freed, state %d", BankState(g_bank));
     g_bank = 0;
+    g_bankDue = 0;
+}
+
+// A mission loads its sounds, which fails while we have the same ones, or the place for them.
+static void __cdecl MissionSoundsDetour()
+{
+    void* mission = At<void*>(g_base, MISSION_RVA);
+    if (g_bank && mission) {
+        const char* name = At<const char*>(mission, MISSION_NAME);
+        if (name && Call<unsigned>(SOUND_NAME_RVA, name) == g_bank) { // it frees them at its end
+            Log("bahamut: sounds left to the mission, state %d", BankState(g_bank));
+            g_bank = 0;
+            g_bankDue = 0;
+        }
+        else FreeSounds(true);
+    }
+    g_originalMissionSounds();
 }
 
 static unsigned long long g_flames = 0; // the effect
@@ -369,6 +407,9 @@ void StartAvatar(unsigned char* exeBase)
     g_hooked = s == MH_OK;
     s = Hook(MISSION_ARCHIVE_RVA, (void*)&MissionArchiveDetour, (void**)&g_originalMissionArchive);
     Log("bahamut: archive hook: %s", MH_StatusToString(s));
+    s = Hook(MISSION_SOUNDS_RVA, (void*)&MissionSoundsDetour, (void**)&g_originalMissionSounds);
+    if (s != MH_OK) g_originalMissionSounds = nullptr;
+    Log("bahamut: sounds hook: %s", MH_StatusToString(s));
 }
 
 static bool MissionLoaded() { return g_archive && Call<int>(STATE_RVA, g_archive) == IN_MEMORY; }
@@ -675,6 +716,7 @@ void UpdateAvatar(bool coop)
     if (!g_base || !player) return;
     g_lastTick = GetTickCount64();
     ReleaseOld(false);
+    if (g_bank && g_bankDue && GetTickCount64() >= g_bankDue) FreeSounds(false);
     if (g_on && At<void*>(player, P_DEFINITION) != g_definition) { // a load, or a mission gave him his own body
         GiveClothesBack();
         Stop("off, the game gave him his own body");
