@@ -211,6 +211,8 @@ void SetDualWield(int mode)
     Log("dual wield: %s", NAMES[mode]);
 }
 
+void DualWieldAgain() { g_dualRestore = g_dualMode == 0; }
+
 void UpdateDualWield(unsigned char* exeBase, bool coop)
 {
     static bool wasCoop = false;

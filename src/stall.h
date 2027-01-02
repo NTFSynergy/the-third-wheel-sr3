@@ -18,4 +18,4 @@ void StartCrashLog(unsigned char* exeBase);
 void TickTook(unsigned us);
 
 // Addresses behind calls in the game's code, at most 10, between two places on a stack.
-std::string CallsOnStack(void* const* stack, void* const* end);
+std::string CallsOnStack(void* const* stack, void* const* end, int most = 10);

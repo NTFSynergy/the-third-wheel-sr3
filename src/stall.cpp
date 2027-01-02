@@ -50,11 +50,11 @@ struct Watched {
 }
 static Watched g_tick = { "tick" }, g_picture = { "picture" };
 
-std::string CallsOnStack(void* const* stack, void* const* end)
+std::string CallsOnStack(void* const* stack, void* const* end, int most)
 {
     std::string text;
     int found = 0;
-    for (; g_base && stack < end && found < 10; ++stack) {
+    for (; g_base && stack < end && found < most; ++stack) {
         const unsigned char* to = (const unsigned char*)*stack;
         if (to < g_base + 0x1010 || to >= g_base + CODE_END_RVA) continue;
         if (to[-5] != 0xE8 && !(to[-2] == 0xFF && (to[-1] & 0xF8) == 0xD0)) continue; // not behind a call
@@ -340,7 +340,10 @@ static LONG CALLBACK CrashHandler(EXCEPTION_POINTERS* info)
     if (end - stack > 20000) end = stack + 20000;
     Log("exception %08X in %s at %08X, data %08X, thread %u, called from%s", (unsigned)e.ExceptionCode, file ? file + 1 : name,
         (unsigned)(at - (size_t)module + ((size_t)module == (size_t)g_base ? BASE : 0)),
-        e.NumberParameters > 1 ? (unsigned)e.ExceptionInformation[1] : 0, (unsigned)GetCurrentThreadId(), CallsOnStack(stack, end).c_str());
+        e.NumberParameters > 1 ? (unsigned)e.ExceptionInformation[1] : 0, (unsigned)GetCurrentThreadId(), CallsOnStack(stack, end, 30).c_str());
+    const CONTEXT& c = *info->ContextRecord;
+    Log("exception: eax %08X ebx %08X ecx %08X edx %08X esi %08X edi %08X ebp %08X esp %08X", (unsigned)c.Eax, (unsigned)c.Ebx,
+        (unsigned)c.Ecx, (unsigned)c.Edx, (unsigned)c.Esi, (unsigned)c.Edi, (unsigned)c.Ebp, (unsigned)c.Esp);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 

@@ -221,11 +221,13 @@ static const Probe PROBES[] = {
     { 0x00A67FB4, SET_ECX, 0x05849CD0, CITY }, // all objects
     { 0x00A67FB9, CALL, 0x005E3AA0, CITY }, // find a place that closes roads
     { 0x00A6DDD7, CALL, 0x00A6CF10, CITY }, // close them
-    { 0x0070163E, CALL, 0x006CDB60, CITY }, // is a mission running
-    { 0x005FE1F4, CALL, 0x005FD3A0, DUAL_WIELD }, // weapon in hand
+    { 0x0070163E, CALL, 0x006CDB60, CITY | HOMIES }, // is a mission running
+    { 0x005FE1F4, CALL, 0x005FD3A0, DUAL_WIELD | HOMIES }, // weapon in hand
     { 0x0071A5F0, LOAD_EAX, 0x04929CD4, UPGRADES }, // the entry of nitrous
     { 0x00961ABA, CALL, 0x009DCDD0, UPGRADES }, // what the upgrades leave of a damage
     { 0x00A4055C, CALL, 0x0094C240, UPGRADES }, // no health regeneration
+    { 0x0071D301, CALL, 0x0094C790, UPGRADES }, // more health
+    { 0x0071E37C, CALL, 0x009DA840, UPGRADES }, // room for ammo
     { 0x0071E3B0, CALL, 0x009DAA90, UPGRADES }, // instant reload
     { 0x0071E396, CALL, 0x009DAB10, UPGRADES }, // endless ammo
     { 0x0071E25B, CALL, 0x009FEC10, UPGRADES }, // longer sprint

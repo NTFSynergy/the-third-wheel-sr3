@@ -682,6 +682,8 @@ void UpdateAvatar(bool coop)
     }
     if (!g_wanted && !g_on) {
         if (g_request != NONE) Stop("no longer wanted");
+        // His own mission has it too, and throws it away at its end. Nothing of ours may be left then.
+        if (MissionLoaded() && At<void*>(g_base, MISSION_RVA) && At<short>(g_archive, 0) > 1) GiveUpMission("the mission uses it itself");
         return;
     }
     const bool vehicle = Call<char>(IN_VEHICLE_RVA, (void*)player) != 0, dead = Call<char>(IS_DEAD_RVA, (void*)player) != 0;

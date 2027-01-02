@@ -5,6 +5,7 @@
 #include <mutex>
 #include <string>
 #include "MinHook.h"
+#include "armory.h"
 #include "cheats.h"
 #include "protect.h"
 #include "tables.h"
@@ -146,13 +147,21 @@ void GetAllUpgrades()
 // still be there after a reset. Types the player still has one of are left alone.
 static const unsigned INSTANT_RELOAD_RVA = 0x009DAA90 - BASE; // cdecl(player, weapon category, on)
 static const unsigned ENDLESS_AMMO_RVA   = 0x009DAB10 - BASE; // the same, for the last of each kind of ammo upgrades
-static const unsigned SPRINT_LENGTH_RVA  = 0x009FEC10 - BASE; // cdecl(factor, 1 = here)
+static const unsigned SPRINT_LENGTH_RVA  = 0x009FEC10 - BASE; // cdecl(how much longer, 1 = here), 0 = no upgrade
 static const unsigned SPRINT_ENDLESS_RVA = 0x009FEA10 - BASE; // cdecl(on, 1 = here, 3 = by the upgrade, 0)
 static const unsigned NOTORIETY_GAIN_RVA = 0x048ABB24 - BASE; // float, police and three gangs, 1 = no upgrade
 static const unsigned P_MELEE = 0x1B70;                       // float, 1 = no upgrade
+static const unsigned HEALTH_BONUS_RVA = 0x0094C790 - BASE;   // thiscall(human, int* more health, 0), takes what is too much
+static const unsigned P_HEALTH_STEP = 0x1CB4;                 // which of the health upgrades, for the display
+static const unsigned AMMO_ROOM_RVA = 0x009DA840 - BASE;      // cdecl(player, weapon category, factor), 1 = no upgrade
+static const unsigned P_INCOME = 0x27AC;                      // short, each upgrade adds its own
+static const unsigned P_ALLOWED = 0x28AD;                     // bits, two of them for dual wield
+static const unsigned char BIT_DUAL_SMG = 0x10, BIT_DUAL_PISTOL = 0x20, BIT_TYRES = 0x40;
+static const int CATEGORIES = 11;
+static const unsigned P_MAX_HEALTH = 0x1CAC;                  // int
 static const unsigned E_VALUE = 0x08, E_CATEGORY = 0x0C;
 enum { SPRINT = 0x08, RESISTANCE = 0x09, NOTORIETY = 0x0A, REGENERATION = 0x0B, MELEE = 0x13, AMMO = 0x15,
-       INSTANT_RELOAD = 0x16, MUSCLES = 0x2D };
+       INSTANT_RELOAD = 0x16, DUAL = 0x1E, INCOME = 0x1F, HEALTH = 0x2C, MUSCLES = 0x2D, TYRES = 0x38 };
 
 static void ForgetEffects(unsigned char* player)
 {
@@ -162,9 +171,35 @@ static void ForgetEffects(unsigned char* player)
     if (!OwnsType(NOTORIETY)) for (int i = 0; i < 4; ++i) At<float>(g_base, NOTORIETY_GAIN_RVA + i * 4) = 1.0f;
     if (!OwnsType(MELEE) && !OwnsType(MUSCLES)) At<float>(player, P_MELEE) = 1.0f;
     if (!OwnsType(SPRINT)) {
-        ((void (__cdecl*)(float, int))(g_base + SPRINT_LENGTH_RVA))(1.0f, 1);
+        ((void (__cdecl*)(float, int))(g_base + SPRINT_LENGTH_RVA))(0.0f, 1);
         ((void (__cdecl*)(int, int, int, int))(g_base + SPRINT_ENDLESS_RVA))(0, 1, 3, 0);
     }
+    if (!OwnsType(HEALTH)) {
+        const int none = 0;
+        ((void (__thiscall*)(void*, const int*, int))(g_base + HEALTH_BONUS_RVA))(player, &none, 0);
+        At<int>(player, P_HEALTH_STEP) = 0;
+    }
+    if (!OwnsType(TYRES)) At<unsigned char>(player, P_ALLOWED) &= (unsigned char)~BIT_TYRES;
+    int income = 0;
+    bool room[CATEGORIES] = {};
+    float most[CATEGORIES];
+    for (float& one : most) one = 1.0f;
+    for (unsigned i = 0; i < Count(); ++i) {
+        unsigned char* e = EntryAt(i);
+        const unsigned type = At<unsigned>(e, E_TYPE);
+        const float factor = At<float>(e, E_VALUE);
+        if (type == INCOME && e[E_OWNED]) income += At<short>(e, E_VALUE);
+        if (type == AMMO && factor > 0.0f && e[E_CATEGORY] < CATEGORIES) {
+            room[e[E_CATEGORY]] = true;
+            if (e[E_OWNED] && factor > most[e[E_CATEGORY]]) most[e[E_CATEGORY]] = factor;
+        }
+        if (type == DUAL && !e[E_OWNED] && At<unsigned>(e, E_VALUE) < 2)
+            At<unsigned char>(player, P_ALLOWED) &= (unsigned char)~(At<unsigned>(e, E_VALUE) ? BIT_DUAL_SMG : BIT_DUAL_PISTOL);
+    }
+    At<short>(player, P_INCOME) = (short)income;
+    for (int i = 0; i < CATEGORIES; ++i)
+        if (room[i]) ((void (__cdecl*)(void*, int, float))(g_base + AMMO_ROOM_RVA))(player, i, most[i]);
+    DualWieldAgain();
     for (unsigned i = 0; i < Count(); ++i) {
         unsigned char* e = EntryAt(i);
         if (e[E_OWNED]) continue;
@@ -188,7 +223,8 @@ void ResetAllUpgrades()
         ++taken;
     }
     ForgetEffects(GetCurrentPlayer());
-    Log("upgrades: %d taken away", taken);
+    unsigned char* player = GetCurrentPlayer();
+    Log("upgrades: %d taken away, at most %d health, income %d", taken, At<int>(player, P_MAX_HEALTH), At<short>(player, P_INCOME));
 }
 
 static void TakeOver(unsigned type, const char* what)

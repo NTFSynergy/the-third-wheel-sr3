@@ -1,8 +1,11 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
+#include <intrin.h>
 #include <atomic>
 #include <mutex>
+#include <stdio.h>
 #include <string.h>
+#include <string>
 #include "MinHook.h"
 #include "avatar.h"
 #include "body.h"
@@ -128,6 +131,46 @@ static void __cdecl RememberDetour(Piece* list, int* number, int room, void* cus
     if (logged++ < 20) Log("suit: the game saves the player's own clothes (%d pieces)", g_ownCount);
 }
 
+// ---- For the detailed log: what the game puts on, and what is drawn ----
+
+// The mission of http://deckers.die did not show its forms after he had been Bahamut (test 41).
+typedef int (__cdecl* PutOnFn)(void* customization, void* item, void* option, void* variant, int, int);
+static PutOnFn g_originalPutOn = nullptr;
+
+static int __cdecl PutOnDetour(void* customization, void* item, void* option, void* variant, int five, int six)
+{
+    const unsigned from = (unsigned)((unsigned char*)_ReturnAddress() - g_base) + BASE;
+    const int done = g_originalPutOn(customization, item, option, variant, five, six);
+    const char* name = item ? At<const char*>(item, I_NAME) : nullptr;
+    static int told = 0;
+    unsigned char* player = GetCurrentPlayer();
+    if (player && customization == At<void*>(player, P_CUSTOMIZATION) && told++ < 300)
+        Log("clothes: %s put on, slot %02X, from %08X%s", name ? name : "?", item ? At<int>(item, I_SLOT) : 0, from, done & 0xFF ? "" : ", REFUSED");
+    return done;
+}
+
+static void TellClothes(void* customization)
+{
+    static std::string last;
+    static int told = 0;
+    std::string now;
+    // The pieces that are drawn: a ring of item, hidden and leaving, mesh, next.
+    void** first = At<void**>(customization, 0);
+    void** piece = first;
+    for (int i = 0; piece && i < 64; ++i) {
+        char one[24];
+        snprintf(one, sizeof(one), " %02X%s%s%s", piece[0] ? At<int>(piece[0], 0x2C) : 0xFF, piece[2] ? "" : " no mesh",
+                 At<unsigned char>(piece, 4) ? " hidden" : "", At<unsigned char>(piece, 5) ? " leaving" : "");
+        now += one;
+        piece = (void**)piece[4];
+        if (piece == first) break;
+    }
+    if (Call<bool>(BUSY_RVA, customization, -1)) now += ", loading";
+    if (now == last || told++ > 400) return;
+    last = now;
+    Log("clothes: drawn slots%s", now.c_str());
+}
+
 void StartSuits(unsigned char* exeBase)
 {
     g_base = exeBase;
@@ -151,6 +194,8 @@ void StartSuits(unsigned char* exeBase)
         if (s == MH_OK) s = MH_EnableHook(target);
         Log("naked hook: %s", MH_StatusToString(s));
     }
+    target = exeBase + PUT_ON_RVA; // only for the log
+    if (DetailedLog() && MH_CreateHook(target, (void*)&PutOnDetour, (void**)&g_originalPutOn) == MH_OK) MH_EnableHook(target);
     if (s != MH_OK) TurnOff(Feature::Suits, "A hook failed");
 }
 
@@ -359,6 +404,7 @@ void UpdateSuits(bool coop)
     void* customization = At<void*>(player, P_CUSTOMIZATION);
     if (!customization || g_suits.empty()) return;
 
+    if (DetailedLog()) TellClothes(customization);
     std::lock_guard<std::recursive_mutex> guard(g_ownLock);
     const ULONGLONG now = GetTickCount64();
     if (CurrentBody()) return; // new clothes would hang on the bones of the other body

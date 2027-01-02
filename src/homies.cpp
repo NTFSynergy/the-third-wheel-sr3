@@ -21,6 +21,7 @@ static const unsigned NEXT_RVA      = 0x00507040 - BASE; // this = party; not th
 static const unsigned LEAVE_RVA     = 0x009D8A50 - BASE; // cdecl(human, delete)
 static const unsigned CAN_CALL_RVA  = 0x007E64F0 - BASE; // cdecl(homie), by phone
 static const unsigned BLOCKED_RVA   = 0x007E5240 - BASE; // cdecl(homie), by the mission
+static const unsigned MISSION_RVA   = 0x006CDB60 - BASE; // cdecl(), is one running
 static const unsigned SET_TEAM_RVA  = 0x0094A140 - BASE; // thiscall(human, team*)
 static const unsigned DELETE_RVA    = 0x00852DF0 - BASE; // cdecl(object, 0, 0)
 static const unsigned TEXT_RVA      = 0x00848FE0 - BASE; // cdecl(hash)
@@ -43,6 +44,8 @@ static const unsigned O_HANDLE = 0x08, O_POSITION = 0x40, O_MATRIX = 0x4C; // an
 static const unsigned P_PERSON = 0xF0;   // human: his entry in the list of people
 static const unsigned P_BITS = 0x1DA5, IS_HOMIE = 0x10, P_SPAWNER = 0x1DA8; // human
 static const unsigned V_RELEASE = 0x5C; // method of a spawner
+static const unsigned IN_HAND_RVA = 0x005FD3A0 - BASE; // thiscall(what he carries, 0), the weapon or null
+static const unsigned P_CARRIES = 0x1B78, W_TYPE = 0x19C;
 static const unsigned char SAINTS = 0;  // team, as the game gives homies
 
 template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)p + offset); }
@@ -57,7 +60,7 @@ static std::vector<bool> g_locked;  // called by us though not unlocked; index a
 static int  g_wantedLimit = 0;      // 0 = the game's
 static bool g_loaded = false;
 
-namespace { struct Guard { unsigned handle[2]; }; }
+namespace { struct Guard { unsigned handle[2]; ULONGLONG since; bool told; }; }
 static std::vector<Guard> g_guards; // people created here who are not homies
 
 std::vector<Homie> ReadHomies() { std::lock_guard<std::mutex> guard(g_lock); return g_homies; }
@@ -245,7 +248,11 @@ void CallHomie(int index)
         Log("homie %s: sent home, state now %d", name, At<int>(homie, H_STATE));
         return;
     }
-    if (Call<char>(BLOCKED_RVA, (void*)homie)) { Log("homie %s: not in this mission", name); return; }
+    // The game keeps some away until a mission is done, Shaundi for example while she is a hostage.
+    if (Call<char>(BLOCKED_RVA, (void*)homie)) {
+        if (Call<char>(MISSION_RVA)) { Log("homie %s: not in this mission", name); return; }
+        Log("homie %s: the story keeps them away, called anyway", name);
+    }
     if (!HasRoom(player, name)) return;
     const int before = At<int>(homie, H_STATE);
     const bool locked = before == STATE_NONE && !Call<char>(CAN_CALL_RVA, (void*)homie);
@@ -286,7 +293,7 @@ void SpawnGuard(int index)
         Release(body);
         return;
     }
-    g_guards.push_back({ { At<unsigned>(body, O_HANDLE), At<unsigned>(body, O_HANDLE + 4) } });
+    g_guards.push_back({ { At<unsigned>(body, O_HANDLE), At<unsigned>(body, O_HANDLE + 4) }, GetTickCount64(), false });
     Log("person %s: follows", name);
 }
 
@@ -328,6 +335,14 @@ void SendAllHome()
     Log("sent home: %d homies, %d others", homies, guards);
 }
 
+static void TellWeapon(void* human) // to shorten the list of people
+{
+    void* weapon = ((void* (__thiscall*)(void*, int))(g_base + IN_HAND_RVA))((char*)human + P_CARRIES, 0);
+    void* type = weapon ? At<void*>(weapon, W_TYPE) : nullptr;
+    const char* name = type ? At<const char*>(type, 0) : nullptr;
+    Log("person %s: in hand %s", NameOf(human).c_str(), name ? name : "nothing");
+}
+
 void StartHomies(unsigned char* exeBase) { g_base = exeBase; }
 
 void UpdateHomies(bool coop)
@@ -342,6 +357,8 @@ void UpdateHomies(bool coop)
     for (size_t i = 0; i < g_guards.size();)
         if (Alive(ObjectFromHandle(g_guards[i].handle))) ++i;
         else g_guards.erase(g_guards.begin() + i);
+    for (Guard& g : g_guards)
+        if (!g.told && GetTickCount64() - g.since > 3000) { g.told = true; TellWeapon(ObjectFromHandle(g.handle)); }
     static ULONGLONG last = 0;
     if (GetTickCount64() - last < 250) return;
     last = GetTickCount64();

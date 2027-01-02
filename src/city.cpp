@@ -106,6 +106,7 @@ CopyFn g_originalCopy = nullptr;
 std::atomic<int>  g_wanted[PART_COUNT]; // what the menu shows
 std::atomic<bool> g_ready(false);
 std::atomic<bool> g_yours[PART_COUNT]; // for cribs
+std::atomic<int>  g_level[PART_COUNT]; // of a crib, as bought, from 1
 int      g_now[PART_COUNT] = {};        // what is done
 unsigned g_story[PART_COUNT] = {};      // what was in before the first change
 unsigned g_hashes[ZONES] = {};
@@ -171,6 +172,7 @@ void LookAtCribs()
             const unsigned* out = (const unsigned*)(crib + CRIB_OUTSIDE);
             const unsigned none = At<unsigned>(NO_HASH_RVA);
             for (int i = 0; i < 3; ++i) g_hashes[PARTS[p].first + i] = out[i] == none ? 0 : out[i];
+            g_level[p] = *(const int*)(crib + CRIB_LEVEL) + 1;
             yours = !(crib[CRIB_BITS] & BIT_NOT_OWNED) && out[0] != none && out[2] != none;
         });
         g_yours[p] = yours;
@@ -307,6 +309,7 @@ int CityPartCount() { return PART_COUNT; }
 const CityPart& GetCityPart(int part) { return PARTS[part].shown; }
 int ReadCityPart(int part) { return g_wanted[part]; }
 bool CityReady() { return g_ready; }
+int CityPartLevel(int part) { return PARTS[part].crib ? g_level[part].load() : 0; }
 bool CityPartYours(int part) { return !PARTS[part].crib || g_yours[part]; }
 
 void RequestCityPart(int part, int choice)

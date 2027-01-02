@@ -626,7 +626,7 @@ static void DrawPlayer(const std::vector<GameCheat>& cheats)
     }
     if (Sure("Get all upgrades", "Get", "Free. Changes the save for good. No cars, clothes, cribs"))
         PostCommand(Command::GetAllUpgrades);
-    if (Sure("Reset all upgrades", "Reset", "For good. Save and load to finish, then buy them again"))
+    if (Sure("Reset all upgrades", "Reset", "For good. The last ones end with a save and a load"))
         PostCommand(Command::ResetAllUpgrades);
 }
 
@@ -825,7 +825,12 @@ static void DrawCity()
             int choice = ReadCityPart(i);
             if (!ready) Row(part.name, Kind::Push, "Mission", false, "Not during a mission");
             else if (!CityPartYours(i) && Works(Feature::City)) Row(part.name, Kind::Push, "Not yours", false, "Needs the crib");
-            else if (Choice(part.name, choice, part.choices, part.count, part.help)) RequestCityPart(i, choice);
+            else {
+                const int level = CityPartLevel(i);
+                static std::string help[20]; // the one of the selected row is drawn later
+                if (level > 0 && i < CountOf(help)) help[i] = std::string(part.help) + ". Yours is level " + std::to_string(level);
+                if (Choice(part.name, choice, part.choices, part.count, level > 0 && i < CountOf(help) ? help[i].c_str() : part.help)) RequestCityPart(i, choice);
+            }
         }
     }
     const Need need(Feature::Upgrades);

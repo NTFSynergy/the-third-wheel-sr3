@@ -9,6 +9,7 @@ int  CityPartCount();
 const CityPart& GetCityPart(int part);
 int  ReadCityPart(int part);              // any thread: what is chosen, 0 = as in the story
 bool CityReady();                         // any thread: false during a mission
+int CityPartLevel(int part); // of a crib, as bought. 0 for everything else
 bool CityPartYours(int part);             // any thread: false for a crib the player does not have
 void RequestCityPart(int part, int choice); // any thread
 
