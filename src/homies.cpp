@@ -38,7 +38,7 @@ static const int STATE_NONE = 0;
 
 // Everybody the game can create, from character.xtbl. Moved by other mods too.
 static const unsigned PEOPLE_IN_CODE_RVA = 0x00BE75F4 - BASE, PEOPLE_COUNT_RVA = 0x05EA4108 - BASE;
-static const unsigned C_SIZE = 0x54, C_NAME = 0x00, C_DEFINITION = 0x08, C_PERSONA = 0x28;
+static const unsigned C_SIZE = 0x54, C_NAME = 0x00, C_DEFINITION = 0x08, C_RANK = 0x28;
 
 static const unsigned O_HANDLE = 0x08, O_POSITION = 0x40, O_MATRIX = 0x4C; // any game object
 static const unsigned P_PERSON = 0xF0;   // human: his entry in the list of people
@@ -46,6 +46,11 @@ static const unsigned P_BITS = 0x1DA5, IS_HOMIE = 0x10, P_SPAWNER = 0x1DA8; // h
 static const unsigned V_RELEASE = 0x5C; // method of a spawner
 static const unsigned IN_HAND_RVA = 0x005FD3A0 - BASE; // thiscall(what he carries, 0), the weapon or null
 static const unsigned P_CARRIES = 0x1B78, W_TYPE = 0x19C;
+static const unsigned LAST_CARRIED = 0x60; // handles of weapons from +0x00 to there
+static const unsigned TYPES_RVA = 0x061EE7E0 - BASE, O_TYPE = 0x34, T_FLAGS = 0x09, IS_WEAPON = 0x80; // object types
+static const unsigned C_WOMAN = 0x18, C_TEAM = 0x24, C_FLAGS = 0x48, IS_BRUTE = 0x01, R_LEVEL = 0x08; // person
+static const unsigned D_BUILD = 0x1C;  // definition
+static const unsigned P_AI = 0x500, P_AI_FLAG = 0x504, P_BODY_KIND = 0x1C8; // human
 static const unsigned char SAINTS = 0;  // team, as the game gives homies
 
 template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)p + offset); }
@@ -98,7 +103,7 @@ void* DefinitionOf(const char* name)
 // The game reads both without checking.
 static bool Complete(unsigned char* person)
 {
-    return person && At<void*>(person, C_DEFINITION) && At<void*>(person, C_PERSONA);
+    return person && At<void*>(person, C_DEFINITION) && At<void*>(person, C_RANK);
 }
 
 static bool Alive(void* human) { return human && !Call<char>(IS_DEAD_RVA, human); }
@@ -156,7 +161,7 @@ static void Load()
 // ---- Creating and leaving ----
 
 // In front of the player and looking at him, as homie_create does. Next to his vehicle if he is in one.
-static void* Create(unsigned char* player, unsigned char* homie)
+static void* Create(unsigned char* player, unsigned char* homie, const float* place = nullptr)
 {
     unsigned handle[2];
     const float* m = &At<float>(player, O_MATRIX); // right, up, forward
@@ -166,6 +171,7 @@ static void* Create(unsigned char* player, unsigned char* homie)
     const float far_ = inside ? 4.0f : 2.0f;
     alignas(16) float at[4] = { p[0] + way[0] * far_, p[1] + way[1] * far_ + 0.3f, p[2] + way[2] * far_, 0.0f };
     alignas(16) float matrix[12] = { -m[0], -m[1], -m[2], m[3], m[4], m[5], -m[6], -m[7], -m[8] };
+    if (place) memcpy(at, place, 3 * sizeof(float));
     return Call<void*>(CREATE_RVA, (void*)homie, 0, (float*)at, (float*)matrix);
 }
 
@@ -208,9 +214,9 @@ static bool HasRoom(void* player, const char* who)
     return false;
 }
 
-static bool Join(void* player, void* human)
+static bool Join(void* player, void* human, bool always = false)
 {
-    const int past = g_wantedLimit > Call<int>(LIMIT_RVA, player);
+    const int past = always || g_wantedLimit > Call<int>(LIMIT_RVA, player);
     return Call<char>(JOIN_RVA, player, human, 0, 0, past) != 0;
 }
 
@@ -271,6 +277,23 @@ void CallHomie(int index)
     Log("homie %s: %s, state %d", name, Join(player, body) ? "follows" : "does NOT follow", At<int>(homie, H_STATE));
 }
 
+// Somebody who is no homie.
+static void* CreatePerson(unsigned char* player, int index, const float* place = nullptr)
+{
+    unsigned char* person = PersonAt(index);
+    // The game's function only looks at the record it gets, so it takes one that is in no list.
+    alignas(16) static unsigned char record[H_SIZE];
+    memset(record, 0, sizeof(record));
+    At<void*>(record, H_PEOPLE) = person;
+    At<int>(record, H_COUNT) = 1;
+    Log("person %s: creating", At<const char*>(person, C_NAME)); // first, in case it crashes
+    void* body = Create(player, record, place);
+    if (!body) return nullptr;
+    At<unsigned char>(body, P_BITS) &= (unsigned char)~IS_HOMIE;
+    SetTeam(body);
+    return body;
+}
+
 void SpawnGuard(int index)
 {
     unsigned char* player = GetCurrentPlayer();
@@ -278,16 +301,8 @@ void SpawnGuard(int index)
     if (!player || !Complete(person)) return;
     const char* name = At<const char*>(person, C_NAME);
     if (!HasRoom(player, name)) return;
-    // The game's function only looks at the record it gets, so it takes one that is in no list.
-    alignas(16) static unsigned char record[H_SIZE];
-    memset(record, 0, sizeof(record));
-    At<void*>(record, H_PEOPLE) = person;
-    At<int>(record, H_COUNT) = 1;
-    Log("person %s: creating", name);
-    void* body = Create(player, record);
+    void* body = CreatePerson(player, index);
     if (!body) { Log("person %s: the game did not create them", name); return; }
-    At<unsigned char>(body, P_BITS) &= (unsigned char)~IS_HOMIE;
-    SetTeam(body);
     if (!Join(player, body)) { // would only stand around
         Log("person %s: does NOT follow, sent away", name);
         Release(body);
@@ -335,12 +350,104 @@ void SendAllHome()
     Log("sent home: %d homies, %d others", homies, guards);
 }
 
-static void TellWeapon(void* human) // to shorten the list of people
+static const char* WeaponName(void* weapon)
 {
-    void* weapon = ((void* (__thiscall*)(void*, int))(g_base + IN_HAND_RVA))((char*)human + P_CARRIES, 0);
     void* type = weapon ? At<void*>(weapon, W_TYPE) : nullptr;
     const char* name = type ? At<const char*>(type, 0) : nullptr;
-    Log("person %s: in hand %s", NameOf(human).c_str(), name ? name : "nothing");
+    return name ? name : "nothing";
+}
+
+static const char* InHand(void* human)
+{
+    return WeaponName(((void* (__thiscall*)(void*, int))(g_base + IN_HAND_RVA))((char*)human + P_CARRIES, 0));
+}
+
+static std::string Carries(void* human)
+{
+    std::string all;
+    for (unsigned at = 0; at <= LAST_CARRIED; at += 8) {
+        void* object = ObjectFromHandle(&At<unsigned>(human, P_CARRIES + at));
+        void* type = object ? At<void*>(g_base, TYPES_RVA + At<unsigned char>(object, O_TYPE) * 4) : nullptr;
+        if (type && (At<unsigned char>(type, T_FLAGS) & IS_WEAPON)) all += (all.empty() ? "" : ", ") + std::string(WeaponName(object));
+    }
+    return all.empty() ? "nothing" : all;
+}
+
+static bool IsBrute(unsigned char* person) { return (At<unsigned char>(person, C_FLAGS) & IS_BRUTE) != 0; }
+
+static void TellWeapon(void* human) // to shorten the list of people
+{
+    unsigned char* person = At<unsigned char*>(human, P_PERSON);
+    Log("person %s: in hand %s, carries %s%s", NameOf(human).c_str(), InHand(human), Carries(human).c_str(),
+        person && IsBrute(person) ? ", a brute" : "");
+}
+
+// ---- For people_test.cpp ----
+
+bool CanTestPeople()
+{
+    unsigned char* player = GetCurrentPlayer();
+    unsigned vehicle[2];
+    return player && Alive(player) && !GetCurrentVehicle(vehicle) && !Call<char>(MISSION_RVA);
+}
+
+const char* TestPerson(int index, const float (&at)[3], unsigned (&handle)[2])
+{
+    unsigned char* player = GetCurrentPlayer();
+    if (!player || !Complete(PersonAt(index))) return "not complete";
+    if (Call<int>(FOLLOWERS_RVA, (void*)player) >= MOST_FOLLOWERS) return "no room";
+    void* body = CreatePerson(player, index, at);
+    if (!body) return "not created";
+    handle[0] = At<unsigned>(body, O_HANDLE);
+    handle[1] = At<unsigned>(body, O_HANDLE + 4);
+    if (!Join(player, body, true)) {
+        RemovePerson(handle);
+        return "cannot join";
+    }
+    g_guards.push_back({ { handle[0], handle[1] }, GetTickCount64(), true }); // "Send everybody home" finds them
+    return nullptr;
+}
+
+PersonFacts FactsOf(const unsigned (&handle)[2], int index)
+{
+    PersonFacts f = {};
+    f.inHand = f.carries = "-";
+    if (unsigned char* person = PersonAt(index)) {
+        f.brute = IsBrute(person);
+        f.woman = At<unsigned char>(person, C_WOMAN) != 0;
+        f.team = At<unsigned char>(person, C_TEAM);
+        void* rank = At<void*>(person, C_RANK);
+        f.rank = rank ? At<unsigned char>(rank, R_LEVEL) : -1;
+        void* definition = At<void*>(person, C_DEFINITION);
+        const char* build = definition ? At<const char*>(definition, D_BUILD) : nullptr;
+        f.build = build ? std::string(build, strnlen(build, 40)) : "-";
+    }
+    unsigned char* player = GetCurrentPlayer();
+    void* body = ObjectFromHandle(handle);
+    f.alive = Alive(body);
+    if (!f.alive || !player) return f;
+    f.follows = Follows(player, body);
+    memcpy(f.at, &At<float>(body, O_POSITION), sizeof(f.at));
+    f.inHand = InHand(body);
+    f.carries = Carries(body);
+    f.state[0] = At<unsigned char>(body, P_AI);
+    f.state[1] = At<unsigned char>(body, P_AI + 1);
+    f.state[2] = At<unsigned char>(body, P_AI_FLAG);
+    f.body = At<unsigned char>(body, P_BODY_KIND);
+    return f;
+}
+
+void RemovePerson(const unsigned (&handle)[2])
+{
+    for (size_t i = 0; i < g_guards.size(); ++i)
+        if (g_guards[i].handle[0] == handle[0]) { g_guards.erase(g_guards.begin() + i); break; }
+    unsigned char* player = GetCurrentPlayer();
+    void* body = ObjectFromHandle(handle);
+    if (!body) return;
+    if (player && Follows(player, body)) Call<void>(LEAVE_RVA, body, 0);
+    Release(body);
+    body = ObjectFromHandle(handle);
+    if (body) Call<void>(DELETE_RVA, body, 0, 0); // hundreds of them would stay around
 }
 
 void StartHomies(unsigned char* exeBase) { g_base = exeBase; }

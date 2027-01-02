@@ -35,4 +35,19 @@ void CallHomie(int index);      // in ReadHomies(). Sends him home if he is here
 void SpawnGuard(int index);     // in ReadPeople()
 void SendHome(unsigned id);     // one of Party::followers
 void SendAllHome();
+
+// For people_test.cpp. Tick thread.
+struct PersonFacts {
+    bool alive, follows, brute, woman;
+    float at[3];
+    int team, rank;
+    std::string build;           // the game's short name for the kind of body
+    std::string inHand, carries; // names of weapons, or "nothing"
+    unsigned char state[3], body;
+};
+bool CanTestPeople(); // on foot and no mission
+const char* TestPerson(int index, const float (&at)[3], unsigned (&handle)[2]); // what went wrong, or null
+PersonFacts FactsOf(const unsigned (&handle)[2], int index);
+void RemovePerson(const unsigned (&handle)[2]);
+
 void SetFollowerLimit(int limit); // 0 = as in the game

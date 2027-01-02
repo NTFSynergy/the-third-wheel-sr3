@@ -43,3 +43,4 @@ void     SaveSettings(const Settings& s);
 // For finding out what goes wrong: whole lists, bones, who deletes what. As the file said
 // when the game started. Any thread.
 bool DetailedLog();
+bool SettingsPath(char (&path)[260], const char* extension); // next to the mod, with its name

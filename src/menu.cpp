@@ -18,6 +18,7 @@
 #include "pad.h"
 #include "settings.h"
 #include "homies.h"
+#include "people_test.h"
 #include "body.h"
 #include "suits.h"
 #include "voice.h"
@@ -757,6 +758,13 @@ static void DrawHomies()
     for (const Follower& f : party.followers)
         if (Push(("Send home: " + f.name).c_str(), "Send", "Leaves you, the others stay")) PostCommand(Command::SendHome, (int)f.id);
     if (Push("Send everybody home", "Send", help)) PostCommand(Command::SendAllHome);
+    if (DetailedLog()) { // for finding out whom to leave out of the list
+        const PeopleTest test = ReadPeopleTest();
+        static char about[120];
+        if (!test.total) snprintf(about, sizeof(about), "Stand still, flat open ground, 15 m free ahead. Takes long");
+        else snprintf(about, sizeof(about), "%d of %d, %d do not follow, %d unarmed. Stand still", test.done, test.total, test.stay, test.unarmed);
+        if (Toggle("Test everybody", test.running, about)) PostCommand(Command::TestPeople, !test.running);
+    }
     static const char* const LIMIT_NAMES[] = { "As in game", "4", "5" };
     static const int LIMIT[] = { 0, 4, 5 };
     ONE_FOR_EACH(LIMIT_NAMES, CountOf(LIMIT));

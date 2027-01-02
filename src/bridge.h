@@ -36,6 +36,7 @@ enum class Command {
     SpawnGuard,     // i = index in ReadPeople()
     SendHome,       // i = Follower::id
     SendAllHome,
+    TestPeople,     // i = 0 or 1
     FollowerLimit,  // i = number, 0 = as in the game
     Voice,          // i = index for VoiceName()
     Suit,           // i = index in ReadSuits()

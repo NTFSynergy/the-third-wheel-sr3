@@ -121,7 +121,7 @@ Settings ParseSettings(const std::string& text)
     return s;
 }
 
-static bool Path(char (&path)[MAX_PATH], const char* extension)
+bool SettingsPath(char (&path)[MAX_PATH], const char* extension)
 {
     HMODULE self = NULL;
     GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
@@ -143,7 +143,7 @@ Settings LoadSettings()
     static bool first = true;
     Settings s;
     char path[MAX_PATH];
-    FILE* f = Path(path, ".ini") ? fopen(path, "rb") : NULL;
+    FILE* f = SettingsPath(path, ".ini") ? fopen(path, "rb") : NULL;
     if (f) {
         std::string text(16384, '\0');
         text.resize(fread(&text[0], 1, text.size(), f));
@@ -162,7 +162,7 @@ Settings LoadSettings()
 void SaveSettings(const Settings& s)
 {
     char path[MAX_PATH], temporary[MAX_PATH];
-    if (!Path(path, ".ini") || !Path(temporary, ".tmp")) return;
+    if (!SettingsPath(path, ".ini") || !SettingsPath(temporary, ".tmp")) return;
     const std::string text = FormatSettings(s);
     FILE* f = fopen(temporary, "wb");
     bool ok = f != NULL;
