@@ -2,8 +2,10 @@
 #include <windows.h>
 #include <math.h>
 #include <atomic>
+#include <algorithm>
 #include <mutex>
 #include <string>
+#include <vector>
 #include "MinHook.h"
 #include "armory.h"
 #include "cheats.h"
@@ -31,6 +33,9 @@ static const unsigned E_AUTO = 0xF4; // the game gives it by itself
 static const unsigned E_IS_DLC = 0xF8, E_DLC = 0xFC;
 static const unsigned OWNS_DLC_RVA = 0x004821F0 - BASE;
 enum { DISTRICT = 0x30, CITY = 0x31, NO_RAGDOLL = 0x32, FINDER = 0x39 };
+// Types with an effect that stays in the save.
+enum { SPRINT = 0x08, RESISTANCE = 0x09, NOTORIETY = 0x0A, REGENERATION = 0x0B, MELEE = 0x13, AMMO = 0x15,
+       INSTANT_RELOAD = 0x16, DUAL = 0x1E, INCOME = 0x1F, GANG_HEALTH = 0x2A, HOMIE_HEALTH = 0x2B, HEALTH = 0x2C, MUSCLES = 0x2D, TYRES = 0x38 };
 // Types that only make the player, his weapons, homies or income better. Not in here:
 // takeovers, cash for respect, vehicles, clothes, cribs and what missions give.
 static const unsigned char BETTER[] = {
@@ -128,19 +133,42 @@ static bool Queue(unsigned char* e)
     return true;
 }
 
+// Types of which only the last one given counts. Up to 0.13.0 that was the weakest, and the save
+// keeps it, so these are given again to a player who has them.
+static bool OnlyLastCounts(unsigned char* e)
+{
+    switch (At<unsigned>(e, E_TYPE)) {
+    case SPRINT: case RESISTANCE: case NOTORIETY: case REGENERATION: case MELEE: case AMMO: case HEALTH: case MUSCLES:
+    case GANG_HEALTH: case HOMIE_HEALTH: return true;
+    default: return false;
+    }
+}
+
 void GetAllUpgrades()
 {
     if (!GetCurrentPlayer()) return;
-    int given = 0, left = 0;
+    std::vector<unsigned char*> all;
     for (unsigned i = 0; i < Count(); ++i) {
         unsigned char* e = EntryAt(i);
-        if (!IsUpgrade(e) || e[E_OWNED] || !InstalledDlc(e) || LeftOver(e)) continue;
+        if (IsUpgrade(e) && InstalledDlc(e) && (e[E_OWNED] ? OnlyLastCounts(e) : !LeftOver(e))) all.push_back(e);
+    }
+    // Each level replaces the one before, so the best has to come last. A better one always costs
+    // more. The game takes the first of its queue and puts the last in its place, so the rest
+    // goes in backwards.
+    std::stable_sort(all.begin(), all.end(), [](unsigned char* a, unsigned char* b) {
+        return At<int>(a, E_PRICE) < At<int>(b, E_PRICE);
+    });
+    const size_t first = At<unsigned>(g_base, QUEUED_RVA) == 0 ? 1 : 0;
+    if (all.size() > first) std::reverse(all.begin() + first, all.end());
+    int given = 0, again = 0, left = 0;
+    for (unsigned char* e : all) {
+        const bool owned = e[E_OWNED] != 0;
         if (!Queue(e)) { ++left; continue; }
         e[E_AVAILABLE] = 1;
         e[E_NEW] = 0;
-        ++given;
+        ++(owned ? again : given);
     }
-    Log("upgrades: %d given, %d did not fit", given, left);
+    Log("upgrades: %d given, %d applied again, %d did not fit", given, again, left);
 }
 
 // What the save keeps of the upgrades apart from who owns what. Without this it would all
@@ -160,8 +188,6 @@ static const unsigned char BIT_DUAL_SMG = 0x10, BIT_DUAL_PISTOL = 0x20, BIT_TYRE
 static const int CATEGORIES = 11;
 static const unsigned P_MAX_HEALTH = 0x1CAC;                  // int
 static const unsigned E_VALUE = 0x08, E_CATEGORY = 0x0C;
-enum { SPRINT = 0x08, RESISTANCE = 0x09, NOTORIETY = 0x0A, REGENERATION = 0x0B, MELEE = 0x13, AMMO = 0x15,
-       INSTANT_RELOAD = 0x16, DUAL = 0x1E, INCOME = 0x1F, HEALTH = 0x2C, MUSCLES = 0x2D, TYRES = 0x38 };
 
 static void ForgetEffects(unsigned char* player)
 {
