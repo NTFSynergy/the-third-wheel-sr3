@@ -197,6 +197,8 @@ static const Probe PROBES[] = {
     { 0x006F6A64, CALL, 0x006018C0, BODY }, // gets a weapon
     { 0x009CF638, CALL, 0x00600FE0, BODY }, // loses a weapon
     { 0x005E743A, CALL, 0x005E4580, BODY }, // the avatar's shockwave
+    { 0x005E6BB1, CALL, 0x0096EE90, BODY }, // hurts a person
+    { 0x00AA0443, CALL, 0x00983670, BODY }, // damage of a move
     { 0x006D1022, CALL, 0x0048A830, BODY }, // sounds of a mission
     { 0x006D1075, CALL, 0x0048AAD0, BODY }, // the same, off
     { 0x00560989, CALL, 0x004897D0, BODY }, // sound name to number

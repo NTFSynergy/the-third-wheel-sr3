@@ -61,15 +61,24 @@ static const unsigned P_MOVE = 0x1358, P_FIST = 0x14B0, P_MELEE = 0x1B70, P_BITS
 static const unsigned WAVE_RVA = 0x012F0790 - BASE; // first byte: the game's own shockwave of a stomp is on its way
 static const unsigned WAVE_START_RVA = 0x005E4580 - BASE; // this = that, (place, direction, small)
 static const unsigned V_KIND = 0xBF4, K_MASS = 0x498;
-static const float    FIST_TIMES = 10; // a hit of his does 20, which is meant for other giants
+// The game's own numbers are meant for other giants: 20 for a hit, 15 for the shockwave.
+static const unsigned MOVE_DAMAGE_RVA = 0x00983670 - BASE; // cdecl(human), float: of the move he is in
+static const unsigned HURT_PERSON_RVA = 0x0096EE90 - BASE; // cdecl(human, who, damage, 0, 0, 0, 0), float
+static const unsigned P_MAX_HEALTH = 0x1CAC, V_MAX_HEALTH = 0x155C; // int
+static const int      ORDINARY = 500;                     // most health of somebody who dies of any hit
+static const float    PERSON_DAMAGE = 1000, WAVE_DAMAGE = 300;
+static const float    PUNCH_SHARE = 0.4f, STOMP_SHARE = 1.5f; // of a vehicle's whole health
+static const unsigned WAVE_DAMAGE_RVA = 0x048A7008 - BASE;
 // His sword. In the mission a script gives it to him. It takes the slot of a weapon of his own.
 static const unsigned TYPE_BY_NAME_RVA = 0x00B800B0 - BASE; // cdecl(name)
 static const unsigned ADD_RVA      = 0x006018C0 - BASE; // this = what he carries, (weapon type, ammo, take it in the hand, 0)
 static const unsigned REMOVE_RVA   = 0x00600FE0 - BASE; // this = what he carries, (pointer to the weapon, 0, 0)
 static const unsigned DELETE_RVA   = 0x00852DF0 - BASE; // cdecl(object, 0, 0)
 static const unsigned TO_CRIB_RVA  = 0x012F0B44 - BASE; // weapons he gets also go to the crib
+static const unsigned IN_HAND = 0x90; // of what he carries, handle
 static const unsigned T_SLOT = 0x54, T_CLASS = 0x4C, T_MELEE = 0x28;
-static const int      LAST_SLOT = 9;
+static const int      LAST_SLOT = 10, TEMPORARY = 10; // the last one is for miniguns and the like
+static const unsigned TEMPORARY_AT = 0x60;            // where its weapon is
 // The sounds of his mission.
 static const unsigned MISSION_BANK_RVA = 0x006D1022 - BASE; // where a mission loads its own, with the object for it
 static const unsigned BANK_LOAD_RVA   = 0x0048A830 - BASE; // this = that object, (number of the name), 1 if it did
@@ -163,7 +172,7 @@ static void StopFlames()
 static unsigned long long g_sword = 0, g_kept = 0, g_owner = 0; // handles: the sword, his own weapon of that slot, the player
 static int g_slot = 0;
 
-static unsigned long long& SlotOf(unsigned char* player) { return At<unsigned long long>(player, P_CARRIES + g_slot * 8); }
+static unsigned long long& SlotOf(unsigned char* player) { return At<unsigned long long>(player, P_CARRIES + (g_slot == TEMPORARY ? TEMPORARY_AT : g_slot * 8)); }
 static void Equip(unsigned char* player, int slot)
 {
     ((int (__thiscall*)(void*, int, int, int, int))(g_base + EQUIP_RVA))(player + P_CARRIES, slot, 1, 0, 0);
@@ -207,8 +216,21 @@ static void TakeSword()
         Equip(player, BARE_HANDS);
         ((void (__thiscall*)(void*, void**, int, int))(g_base + REMOVE_RVA))(player + P_CARRIES, &weapon, 0, 0);
     }
+    else if (void* dropped = ObjectFromHandle((const unsigned*)&sword)) Call<void>(DELETE_RVA, dropped, 0, 0);
     slot = own ? kept : 0;
     Log("bahamut: sword taken, his own weapon of that slot: %s", own ? "back" : kept ? "LOST" : "none");
+}
+
+// The change of his stance may put it away again.
+static void KeepSword(unsigned char* player)
+{
+    static unsigned long long checked = 0;
+    if (!g_sword || checked == g_sword || GetTickCount64() - g_turned < 1000) return;
+    checked = g_sword;
+    const bool inHand = At<unsigned long long>(player, P_CARRIES + IN_HAND) == g_sword, inSlot = SlotOf(player) == g_sword;
+    if (inSlot && !inHand) Equip(player, g_slot);
+    Log("bahamut: sword in the slot: %s, in his hand: %s%s", inSlot ? "yes" : "no", inHand ? "yes" : "no",
+        inHand || !inSlot ? "" : At<unsigned long long>(player, P_CARRIES + IN_HAND) == g_sword ? ", now it is" : ", and he does not take it");
 }
 
 // While the game fills in a save his own weapon is in its slot.
@@ -224,9 +246,19 @@ void SwordOutOfSave(bool out)
     if (out) Log("bahamut: saved without the sword");
 }
 
+static float g_waveDamage = 0; // the game's, while ours is in its place
+
+static void StrongWave(bool on)
+{
+    float& damage = At<float>(g_base, WAVE_DAMAGE_RVA);
+    if (on && !g_waveDamage) { g_waveDamage = damage; damage = WAVE_DAMAGE; }
+    if (!on && g_waveDamage) { damage = g_waveDamage; g_waveDamage = 0; }
+}
+
 static void Stop(const char* why)
 {
     TakeSword();
+    StrongWave(false);
     Log("bahamut: %s", why);
     g_wanted = g_on = false;
     UnloadSounds();
@@ -355,7 +387,7 @@ struct Attack {
 static Attack g_attack;
 
 // As if the game had found out that the move hits it: damage, sound, pain, crime. Cars and people fly.
-static void Strike(unsigned char* player, unsigned char* what, bool vehicle, const float* at, const float* away)
+static void Strike(unsigned char* player, unsigned char* what, bool vehicle, bool stomp, const float* at, const float* away)
 {
     alignas(16) float place[4] = { at[0], At<float>(what, O_PLACE + 4) + (vehicle ? 0.5f : 1.0f), at[1], 0 };
     alignas(16) float back[4] = { -away[0], 0, -away[1], 0 };
@@ -363,12 +395,23 @@ static void Strike(unsigned char* player, unsigned char* what, bool vehicle, con
     const float    melee = At<float>(player, P_MELEE);
     const unsigned strong = At<unsigned>(player, P_BITS) & VERY_STRONG;
     At<short>(player, P_MOVE) = (short)Move(FIST);
-    At<float>(player, P_MELEE) = melee * FIST_TIMES;
+    At<float>(player, P_MELEE) = 1;
+    const float usual = Call<float>(MOVE_DAMAGE_RVA, (void*)player); // also depends on the weapon in his hand
+    const int   health = vehicle ? At<int>(what, V_MAX_HEALTH) : At<int>(what, P_MAX_HEALTH);
+    const float wanted = !vehicle ? PERSON_DAMAGE : (health > 0 ? health : 1000) * (stomp ? STOMP_SHARE : PUNCH_SHARE);
+    At<float>(player, P_MELEE) = wanted / (usual > 1 ? usual : 1);
+    static int told = 0;
+    if (DetailedLog() && told++ < 40) Log("bahamut: hits a %s with %d health for %.0f, usual %.0f", vehicle ? "vehicle" : "person", health, wanted, usual);
     At<unsigned>(player, P_BITS) |= VERY_STRONG; // otherwise vehicles do not mind
     Call<void>(HIT_RVA, (void*)what, (void*)player, (float*)place, (float*)back, nullptr, -1, 0);
     At<short>(player, P_MOVE) = move;
     At<float>(player, P_MELEE) = melee;
     if (!strong) At<unsigned>(player, P_BITS) &= ~VERY_STRONG;
+    const unsigned long long handle = At<unsigned long long>(what, O_HANDLE);
+    if (!ObjectFromHandle((const unsigned*)&handle)) return;
+    // Some only get knocked down by it.
+    if (!vehicle && health <= ORDINARY && !(Call<unsigned>(IS_DEAD_RVA, (void*)what) & 0xFF))
+        Call<float>(HURT_PERSON_RVA, (void*)what, (void*)player, PERSON_DAMAGE, 0, 0, 0, 0);
     if (vehicle) {
         const void* kind = At<void*>(what, V_KIND);
         const float mass = kind ? At<float>(kind, K_MASS) : 0;
@@ -439,11 +482,11 @@ template <class F> static void Reach(unsigned char* player, bool fire, F inside)
         const float own[2] = { At<float>(player, O_PLACE), At<float>(player, O_PLACE + 8) };
         float at[2];
         Nearest(o, vehicle, own, at);
-        Strike(player, o, vehicle, at, away);
+        Strike(player, o, vehicle, g_attack.move == Move(STOMP), at, away);
     }
 }
 
-// The effect belongs to a weapon he only has in the mission, so it is played here.
+// The effect belongs to the sword. Without it, it is played here.
 static void StartFlames(unsigned char* player)
 {
     alignas(16) float place[4] = {};
@@ -451,7 +494,7 @@ static void StartFlames(unsigned char* player)
     for (int i = 0; i < 3; ++i) place[i] += At<float>(player, O_AHEAD + i * 4);
     const int number = Call<int>(EFFECT_FIND_RVA, "VFX_Avatar_FlameBreath");
     Log("bahamut: flames are effect %d, %.1f m above his feet", number, place[1] - At<float>(player, O_PLACE + 4));
-    if (number == -1) return;
+    if (number == -1 || g_sword) return; // the game plays it with the sword in his hand
     alignas(16) static unsigned char effect[0x200];
     memset(effect, 0, sizeof(effect));
     ((void* (__thiscall*)(void*, int, const float*, const void*))(g_base + EFFECT_INIT_RVA))(effect, number, place, player + O_MATRIX);
@@ -572,6 +615,7 @@ static void Turn(unsigned char* player)
     g_attack = Attack();
     LoadSounds();
     GiveSword(player);
+    StrongWave(true);
 }
 
 void AvatarOffNow(const char* why)
@@ -619,6 +663,7 @@ void UpdateAvatar(bool coop)
         if (!ClothesKept() && GetTickCount64() - g_turned > 1000) { TurnBack(player, "other clothes were put on"); return; }
         if (!MissionLoaded()) { TurnBack(player, "his animations are gone"); return; }
         KeepStance(player);
+        KeepSword(player);
         TellAnimations(player);
         UpdateAttack(player);
         return;
