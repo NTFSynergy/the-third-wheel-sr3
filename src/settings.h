@@ -2,6 +2,7 @@
 #pragma once
 #include <string>
 #include <vector>
+#include "keys.h"
 
 // What the mod remembers between game starts, in an .ini file next to the .asi.
 // Deliberately left out: pratfalls, one-hit kills, vehicle smash, pedestrian
@@ -23,6 +24,8 @@ struct Settings {
     float interfaceSpeed = 1.0f;
     bool bulletproofGlass = false, noFlipping = false, strongTyres = false;
     bool toGarage = false;
+    bool coordinates = false;          // shown on screen
+    std::string keys[MENU_KEYS];       // as written in the file, empty = the usual one
     int  distance = 8;                 // metres
     float damageTaken = 1.0f, damageDealt = 1.0f;
     struct Place { std::string name; float x, y, z; };

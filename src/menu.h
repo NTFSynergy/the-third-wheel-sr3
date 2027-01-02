@@ -24,3 +24,9 @@ void SaveMenuIfChanged();
 
 // Call inside a frame. focused = the game window has the keyboard.
 void DrawMenu(bool focused, const MenuArt& art);
+
+void MenuOpened(); // call before its first frame
+
+// What stays on screen with the menu closed: the coordinates, if wanted.
+bool HudWanted();
+void DrawHud(); // inside a frame

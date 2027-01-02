@@ -10,6 +10,7 @@
 #include "imgui_impl_dx11.h"
 #include "input.h"
 #include "game_art.h"
+#include "keys.h"
 #include "menu.h"
 #include "pad.h"
 #include "stall.h"
@@ -30,7 +31,7 @@ static MenuArt                 g_art = {};
 static HWND                    g_window = NULL;
 static WNDPROC                 g_oldProc = NULL;
 static std::atomic<bool>       g_ready(false);
-static std::atomic<bool>       g_visible(false); // Insert opens the menu
+static std::atomic<bool>       g_visible(false); // the menu is open
 static std::recursive_mutex    g_lock; // WndProc and Present may differ in thread
 static std::atomic<DWORD>      g_drawn(0);          // when the menu was last on screen
 static std::atomic<bool>       g_awaitInput(false); // back from another window, nothing pressed yet
@@ -165,7 +166,7 @@ static void Draw(IDXGISwapChain* sc)
     static bool wasDown = false;
     const bool focused = GetForegroundWindow() == g_window;
     LogFocus(focused);
-    bool down = focused && (GetAsyncKeyState(VK_INSERT) & 0x8000);
+    bool down = focused && KeyHeld(MenuKey::Open);
     const bool pad = UpdatePad(focused, g_visible);
     if ((down && !wasDown) || pad) g_visible = !g_visible;
     wasDown = down;
@@ -174,7 +175,11 @@ static void Draw(IDXGISwapChain* sc)
         nextSave = GetTickCount64() + 500;
         SaveMenuIfChanged();
     }
-    if (!g_visible) return;
+    const bool menu = g_visible; // the rest may change it
+    static bool wasOpen = false;
+    if (menu && !wasOpen) MenuOpened();
+    wasOpen = menu;
+    if (!menu && !HudWanted()) return;
 
     if (!g_rtv) {
         ID3D11Texture2D* back = NULL;
@@ -207,10 +212,12 @@ static void Draw(IDXGISwapChain* sc)
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
-    DrawMenu(focused, g_art);
+    if (menu) DrawMenu(focused, g_art);
+    else ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+    DrawHud();
     ImGui::Render();
     FitToPicture(ImGui::GetDrawData());
-    g_drawn = GetTickCount();
+    if (menu) g_drawn = GetTickCount();
 
     ID3D11RenderTargetView* oldRtv = NULL;
     ID3D11DepthStencilView* oldDsv = NULL;

@@ -51,10 +51,11 @@ To uninstall, delete `scripts\TheThirdWheel.asi`, `.ini` and `.log`.
 | Open / close | Insert | L3 + R3 / B |
 | Move, change a value | Arrows | D-pad or left stick |
 | Use, switch on or off | Enter | A |
-| Change section | PageUp / PageDown | LB / RB |
+| Top / bottom of the list | Home / End | LT / RT |
+| Change section | PageUp / PageDown, Tab | LB / RB |
 | Search the section | Type; Backspace deletes | - |
 
-The mouse works for everything except search.
+The mouse works for everything except search. The keys can be changed in `scripts\TheThirdWheel.ini`, see [Settings](#settings).
 
 ## What it can do
 
@@ -64,7 +65,7 @@ The mouse works for everything except search.
 | Weapons | Ammo, reload, overheating, fire rate, one-hit kills, bloody mess, super explosions, ammo refill, dual wield, every weapon that works outside of missions, also those without a cheat |
 | Vehicles | No damage, smash other cars, repair, infinite mass, bulletproof glass, no flat tyres, resist flipping, engine power, top speed, nitrous, nearly every vehicle, also those without a cheat, in front of you or in the garage |
 | World | Weather, time of day, pedestrian types, how full the streets are, patrols, slow and fast motion, protected allies, frozen timers, hidden HUD, low gravity, raining peds and the rest of the game's cheat list, taking over a district or the whole city |
-| Teleport | Save places and go back to them, or go to the waypoint on the map, with your vehicle. To the nearest collectible (any, or one of the four types), or show them on the minimap and, with its Collectibles filter, on the phone's map |
+| Teleport | Save places and go back to them, or go to the waypoint on the map, with your vehicle. To the nearest collectible (any, or one of the four types), or show them on the minimap and, with its Collectibles filter, on the phone's map. Your coordinates on screen |
 | Notoriety | Stop it rising, or set the level per gang and for the police |
 
 The mod is for single player. In co-op it switches its cheats off and the menu says
@@ -87,6 +88,10 @@ after loading a save. Delete the file to start with everything off.
 Not remembered: ped war, evil cars, pratfalls, one-hit kills, vehicle smash, pedestrian types, low
 gravity, raining peds, player size, notoriety levels, time of day, frozen timers,
 super powered mode, engine power, top speed, fire rate, crowds, traffic, patrols, game speed.
+
+The lines starting with `key_` in that file are the keys of the menu. Change them while the game is off. The file is
+created at the first start and lists the names you can use; a key that does not work is named in `scripts\TheThirdWheel.log`.
+Letters and digits are not possible, they are for the search. The controller buttons cannot be changed.
 
 `detailed_log=1` in that file makes the mod write much more to `scripts\TheThirdWheel.log`, from the next
 start of the game on. Switch it on before you reproduce a bug for a report.

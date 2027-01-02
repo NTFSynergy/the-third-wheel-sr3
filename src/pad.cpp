@@ -12,10 +12,12 @@ typedef DWORD (WINAPI *GetStateFn)(DWORD, XINPUT_STATE*);
 static GetStateFn g_getState = NULL; // the real one, once hooked
 
 static const SHORT STICK = 16000;    // about half way
+static const DWORD LEFT_TRIGGER = 0x10000, RIGHT_TRIGGER = 0x20000; // ours, above the 16 buttons
+static const BYTE  TRIGGER = 128;    // half way
 static const DWORD OPEN = XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB;
 
 static std::atomic<bool> g_release(false); // closed, but buttons still held
-static DWORD g_buttons = 0;                // render thread; the stick counts as D-pad
+static DWORD g_buttons = 0;                // render thread; with the stick as D-pad and the triggers
 
 static DWORD WINAPI HookGetState(DWORD slot, XINPUT_STATE* state)
 {
@@ -76,6 +78,8 @@ bool UpdatePad(bool focused, bool menuVisible)
     if (pad.sThumbLY < -STICK) g_buttons |= XINPUT_GAMEPAD_DPAD_DOWN;
     if (pad.sThumbLX < -STICK) g_buttons |= XINPUT_GAMEPAD_DPAD_LEFT;
     if (pad.sThumbLX >  STICK) g_buttons |= XINPUT_GAMEPAD_DPAD_RIGHT;
+    if (pad.bLeftTrigger > TRIGGER)  g_buttons |= LEFT_TRIGGER;
+    if (pad.bRightTrigger > TRIGGER) g_buttons |= RIGHT_TRIGGER;
 
     const bool combo = (g_buttons & OPEN) == OPEN && (before & OPEN) != OPEN;
     const bool back = menuVisible && (g_buttons & ~before & XINPUT_GAMEPAD_B);
@@ -86,17 +90,20 @@ bool UpdatePad(bool focused, bool menuVisible)
 
 void HoldPad() { g_release = true; }
 
-bool PadHolds(int key)
+bool PadHolds(MenuKey key)
 {
     DWORD button = 0;
     switch (key) {
-    case VK_UP:     button = XINPUT_GAMEPAD_DPAD_UP; break;
-    case VK_DOWN:   button = XINPUT_GAMEPAD_DPAD_DOWN; break;
-    case VK_LEFT:   button = XINPUT_GAMEPAD_DPAD_LEFT; break;
-    case VK_RIGHT:  button = XINPUT_GAMEPAD_DPAD_RIGHT; break;
-    case VK_RETURN: button = XINPUT_GAMEPAD_A; break;
-    case VK_PRIOR:  button = XINPUT_GAMEPAD_LEFT_SHOULDER; break;
-    case VK_NEXT:   button = XINPUT_GAMEPAD_RIGHT_SHOULDER; break;
+    case MenuKey::Up:              button = XINPUT_GAMEPAD_DPAD_UP; break;
+    case MenuKey::Down:            button = XINPUT_GAMEPAD_DPAD_DOWN; break;
+    case MenuKey::Left:            button = XINPUT_GAMEPAD_DPAD_LEFT; break;
+    case MenuKey::Right:           button = XINPUT_GAMEPAD_DPAD_RIGHT; break;
+    case MenuKey::Use:             button = XINPUT_GAMEPAD_A; break;
+    case MenuKey::PreviousSection: button = XINPUT_GAMEPAD_LEFT_SHOULDER; break;
+    case MenuKey::NextSection:     button = XINPUT_GAMEPAD_RIGHT_SHOULDER; break;
+    case MenuKey::First:           button = LEFT_TRIGGER; break;
+    case MenuKey::Last:            button = RIGHT_TRIGGER; break;
+    default: break;
     }
     return (g_buttons & button) != 0;
 }

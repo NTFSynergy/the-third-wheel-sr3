@@ -26,6 +26,7 @@ static const Switch SWITCHES[] = {
     { "no_flipping",       &Settings::noFlipping },
     { "strong_tyres",      &Settings::strongTyres },
     { "spawn_to_garage",   &Settings::toGarage },
+    { "show_coordinates",  &Settings::coordinates },
 };
 
 std::string FormatSettings(const Settings& s)
@@ -44,6 +45,12 @@ std::string FormatSettings(const Settings& s)
     out += line;
     snprintf(line, sizeof(line), "respect_gain=%.2f\r\ninterface_speed=%.2f\r\n", s.respectGain, s.interfaceSpeed);
     out += line;
+    out += "; Keys of the menu. Change them while the game is off. Several for one: with a comma. Names: F1 to F24,\r\n"
+           "; Insert, Delete, Home, End, PageUp, PageDown, Up, Down, Left, Right, Enter, Tab, Pause, ScrollLock,\r\n"
+           "; Num0 to Num9, NumPlus, NumMinus, NumMultiply, NumDivide, NumDecimal, or a Windows key code like 0xC0.\r\n"
+           "; Not possible: letters, digits, Space and Backspace (for the search), Escape, Shift, Ctrl and Alt.\r\n";
+    for (int i = 0; i < MENU_KEYS; ++i)
+        out += std::string(KeySetting(i)) + "=" + (s.keys[i].empty() ? KeyDefault(i) : s.keys[i]) + "\r\n";
     out += "; For bug reports: 1 writes much more to TheThirdWheel.log, from the next start of the game on.\r\n";
     out += s.detailedLog ? "detailed_log=1\r\n" : "detailed_log=0\r\n";
     for (const std::string& name : s.cheats) out += "cheat=" + name + "\r\n";
@@ -53,6 +60,12 @@ std::string FormatSettings(const Settings& s)
         out += "place=" + p.name + line;
     }
     return out;
+}
+
+static std::string Trim(const std::string& text)
+{
+    const size_t from = text.find_first_not_of(" \t");
+    return from == std::string::npos ? "" : text.substr(from, text.find_last_not_of(" \t") - from + 1);
 }
 
 static bool ParsePlace(const std::string& value, Settings::Place& place)
@@ -86,9 +99,11 @@ Settings ParseSettings(const std::string& text)
         at = end + 1;
         const size_t equals = line.find('=');
         if (equals == std::string::npos || line[0] == ';') continue;
-        const std::string key = line.substr(0, equals), value = line.substr(equals + 1);
+        const std::string key = Trim(line.substr(0, equals)), value = Trim(line.substr(equals + 1));
         for (const Switch& w : SWITCHES)
             if (key == w.key) s.*w.value = value == "1";
+        for (int i = 0; i < MENU_KEYS; ++i)
+            if (key == KeySetting(i)) s.keys[i] = value.substr(0, 100);
         if (key == "detailed_log") s.detailedLog = value == "1";
         if (key == "spawn_distance") s.distance = (int)Number(value.c_str(), 50.0f, 8.0f);
         if (key == "damage_taken") s.damageTaken = Number(value.c_str(), 5.0f, 1.0f);

@@ -70,18 +70,32 @@ void LoadMenuFonts(float screenHeight)
 
 // ---- Keys. Polled, because the game may not get key messages at all. ----
 
+static bool g_opened = false; // no frame since the menu was opened
+
 // Edge on press; with repeat also while held.
-static bool Pressed(int key, bool focused, bool repeat = false)
+struct KeyState { bool was; double next; };
+static bool Edge(KeyState& key, bool down, bool repeat)
 {
-    static double next[256] = {};
-    static bool   was[256] = {};
-    const bool down = focused && ((GetAsyncKeyState(key) & 0x8000) || PadHolds(key));
     const double now = ImGui::GetTime();
     bool hit = false;
-    if (down && !was[key]) { hit = true; next[key] = now + 0.35; }
-    else if (down && repeat && now >= next[key]) { hit = true; next[key] = now + 0.07; }
-    was[key] = down;
+    if (g_opened && down) { key.was = true; key.next = now + 0.35; } // held since before, a trigger for example
+    if (down && !key.was) { hit = true; key.next = now + 0.35; }
+    else if (down && repeat && now >= key.next) { hit = true; key.next = now + 0.07; }
+    key.was = down;
     return hit;
+}
+
+// For the search.
+static bool Typed(int key, bool focused, bool repeat = false)
+{
+    static KeyState keys[256] = {};
+    return Edge(keys[key], focused && (GetAsyncKeyState(key) & 0x8000), repeat);
+}
+
+static bool Pressed(MenuKey key, bool focused, bool repeat = false)
+{
+    static KeyState keys[MENU_KEYS] = {};
+    return Edge(keys[(int)key], focused && (KeyHeld(key) || PadHolds(key)), repeat);
 }
 
 // ---- List of rows. One section is drawn per frame. ----
@@ -282,6 +296,8 @@ static struct {
     std::vector<Settings::Place> places;
     bool protect = false;         // allies
     bool freeze = false;          // timers; not remembered
+    bool coordinates = false;     // on screen
+    std::string keys[MENU_KEYS];  // as the settings file has them
     int  where = 0;               // new vehicles: 0 in front, 1 garage
     int  away = 1;                // index in METRES
 } M;
@@ -324,6 +340,8 @@ static Settings Current()
     s.strongTyres = M.tyres;
     s.places = M.places;
     s.toGarage = M.where == 1;
+    s.coordinates = M.coordinates;
+    for (int i = 0; i < MENU_KEYS; ++i) s.keys[i] = M.keys[i];
     s.distance = METRES[M.away];
     s.damageTaken = M.taken * 0.5f;
     s.damageDealt = M.dealt * 0.5f;
@@ -335,6 +353,13 @@ static Settings Current()
 void StartMenu()
 {
     const Settings s = LoadSettings();
+    bool complete = true; // are all the keys in the file, for somebody who wants to change them?
+    for (int i = 0; i < MENU_KEYS; ++i) {
+        complete = complete && !s.keys[i].empty();
+        M.keys[i] = s.keys[i].empty() ? KeyDefault(i) : s.keys[i];
+    }
+    SetKeys(M.keys);
+    M.coordinates = s.coordinates;
     for (const RememberedFlag& f : FLAGS)
         if (s.*f.value) { M.flags |= f.mask; PostCommand(Command::CheatFlagOn, (int)f.mask); }
     for (const RememberedFlag& b : BITS)
@@ -371,7 +396,7 @@ void StartMenu()
     for (int i = 0; i < IM_ARRAYSIZE(METRES); ++i)
         if (METRES[i] == s.distance) M.away = i;
     SetWantedCheats(s.cheats);
-    g_saved = FormatSettings(Current());
+    g_saved = complete ? FormatSettings(Current()) : "";
 }
 
 void SaveMenuIfChanged()
@@ -890,6 +915,9 @@ static void DrawTeleport()
     Position here, last;
     if (!ReadPosition(here)) return;
     if (Push("Save this place", "Save", "Rename places in TheThirdWheel.ini")) SavePlace(here);
+    static char now[80];
+    snprintf(now, sizeof(now), "Also with the menu closed. Now %.0f / %.0f / %.0f", here.x, here.y, here.z);
+    if (Toggle("Show coordinates", M.coordinates, now)) M.coordinates = !M.coordinates;
     if (ReadLastPosition(last) && GoRow("Go back", "Where you were before")) RequestTeleport(last);
     if (!HasWaypoint()) Row("Map waypoint", Kind::Push, "None", false, "Mark a place on the game's map first");
     else if (GoRow("Map waypoint", "The road closest to it")) RequestWaypointTeleport();
@@ -963,10 +991,9 @@ static void ReadInput(bool focused)
     L.click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
     if (PadBusy()) L.pad = true;
     else if (L.mouseMoved || L.click) L.pad = false;
-    L.enter = Pressed(VK_RETURN, focused);
-    L.step = (int)Pressed(VK_RIGHT, focused, true) - (int)Pressed(VK_LEFT, focused, true);
-    const int page = (int)Pressed(VK_NEXT, focused) + (int)Pressed(VK_TAB, focused)
-                   - (int)Pressed(VK_PRIOR, focused);
+    L.enter = Pressed(MenuKey::Use, focused);
+    L.step = (int)Pressed(MenuKey::Right, focused, true) - (int)Pressed(MenuKey::Left, focused, true);
+    const int page = (int)Pressed(MenuKey::NextSection, focused) - (int)Pressed(MenuKey::PreviousSection, focused);
     if (page) SelectSection(L.section + page);
 
     // Typing searches the section.
@@ -974,10 +1001,10 @@ static void ReadInput(bool focused)
     const bool combo = focused && ((GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_CONTROL)) & 0x8000);
     for (int key = '0'; key <= 'Z'; ++key) {
         if (key > '9' && key < 'A') continue;
-        if (Pressed(key, focused) && !combo && L.search.size() < 16) L.search += (char)key;
+        if (Typed(key, focused) && !combo && L.search.size() < 16) L.search += (char)key;
     }
-    if (Pressed(VK_SPACE, focused) && !L.search.empty() && L.search.size() < 16) L.search += ' ';
-    if (Pressed(VK_BACK, focused, true) && !L.search.empty()) L.search.pop_back();
+    if (Typed(VK_SPACE, focused) && !L.search.empty() && L.search.size() < 16) L.search += ' ';
+    if (Typed(VK_BACK, focused, true) && !L.search.empty()) L.search.pop_back();
 
     int& selected = L.selected[L.section];
     int& first = L.first[L.section];
@@ -988,9 +1015,12 @@ static void ReadInput(bool focused)
 
     // Counts are from the last frame this section was drawn.
     const int count = L.count[L.section];
-    const int move = (int)Pressed(VK_DOWN, focused, true) - (int)Pressed(VK_UP, focused, true);
-    if (move && count > 0) {
-        selected = (selected + move + count) % count;
+    const int move = (int)Pressed(MenuKey::Down, focused, true) - (int)Pressed(MenuKey::Up, focused, true);
+    const bool toFirst = Pressed(MenuKey::First, focused), toLast = Pressed(MenuKey::Last, focused);
+    if ((move || toFirst || toLast) && count > 0) {
+        if (toFirst) selected = 0;
+        else if (toLast) selected = count - 1;
+        else selected = (selected + move + count) % count;
         if (selected < first) first = selected;
         if (selected >= first + VISIBLE) first = selected - VISIBLE + 1;
     }
@@ -1005,6 +1035,7 @@ static void ReadInput(bool focused)
         if (selected < first) selected = first;
         if (selected >= first + VISIBLE) selected = first + VISIBLE - 1;
     }
+    g_opened = false;
 }
 
 static bool ArrowButton(float x, float y, float size)
@@ -1127,7 +1158,8 @@ static void DrawFooter()
     const int flag = ReadSaveFlag();
     const char* status = flag == 1 ? "SAVE: MARKED AS CHEATED" : flag == 0 ? "SAVE: CLEAN" : "SAVE: UNKNOWN";
     Text(g_small, x, 692 * S, flag == 1 ? IM_COL32(255, 110, 110, 255) : LIGHT, status, 230 * S);
-    Text(g_small, end - 160 * S, 692 * S, DIM, L.pad ? "B: CLOSE" : "INSERT: CLOSE", 160 * S, 1.0f);
+    const std::string close = L.pad ? "B: CLOSE" : Upper(KeyName(MenuKey::Open).c_str()) + ": CLOSE";
+    Text(g_small, end - 160 * S, 692 * S, DIM, close.c_str(), 160 * S, 1.0f);
 }
 
 static void DrawScrollbar()
@@ -1140,6 +1172,30 @@ static void DrawScrollbar()
     const float y = top + (height - thumb) * L.first[L.section] / (count - VISIBLE);
     L.draw->AddRectFilled(ImVec2(x, top), ImVec2(x + 4 * S, top + height), IM_COL32(255, 255, 255, 30));
     L.draw->AddRectFilled(ImVec2(x, y), ImVec2(x + 4 * S, y + thumb), GOLD);
+}
+
+void MenuOpened() { g_opened = true; }
+
+bool HudWanted()
+{
+    Position here;
+    return M.coordinates && !IsCoop() && ReadPosition(here);
+}
+
+void DrawHud()
+{
+    Position here;
+    if (!M.coordinates || IsCoop() || !ReadPosition(here)) return;
+    const float S = g_scale, y = 18 * S;
+    const float middle = ImGui::GetIO().DisplaySize.x * 0.5f;
+    char text[80];
+    snprintf(text, sizeof(text), "X %.1f    Y %.1f    Z %.1f", here.x, here.y, here.z);
+    const float half = Width(g_small, g_small->FontSize, text) * 0.5f;
+    ImDrawList* const before = L.draw;
+    L.draw = ImGui::GetBackgroundDrawList();
+    L.draw->AddRectFilled(ImVec2(middle - half - 12 * S, y - 13 * S), ImVec2(middle + half + 12 * S, y + 13 * S), IM_COL32(11, 8, 16, 170));
+    Text(g_small, middle - half, y, GOLD_TOP, text, half * 2 + 1);
+    L.draw = before;
 }
 
 void DrawMenu(bool focused, const MenuArt& art)
