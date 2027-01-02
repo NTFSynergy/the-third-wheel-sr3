@@ -1,6 +1,7 @@
 // The Third Wheel. Copyright (C) 2026 NTFSynergy. GPL-3.0-or-later, see COPYRIGHT.md.
 #include <windows.h>
 #include <mutex>
+#include <stdlib.h>
 #include <string.h>
 #include "cheats.h"
 #include "homies.h"
@@ -28,9 +29,15 @@ static const unsigned TEXT_RVA      = 0x00848FE0 - BASE; // cdecl(hash)
 static const unsigned OWNS_DLC_RVA  = 0x004821F0 - BASE;
 static const unsigned IS_DEAD_RVA   = 0x0096E960 - BASE; // cdecl(human)
 
-// Gives somebody what the tables say for their rank and team. The game does it for everybody
-// it spawns itself, but not for those made with homie_create.
-static const unsigned ARM_RVA       = 0x009D2A90 - BASE; // thiscall(human, 0)
+// Weapons for people we make: the table of ranks has sets of them for each team. The game hands them out
+// itself with 0x9D2A90, but that one does not clean up the stack as it looks like (crash of 0.14.0 test 49).
+static const unsigned FIND_RANK_RVA = 0x00BE89B0 - BASE; // cdecl(name), the first rank (Killbane) if there is none
+static const unsigned WEAPONS_RVA   = 0x05CE227C - BASE; // pointer to the weapon types
+static const unsigned TYPE_COUNT_RVA = 0x05CE2280 - BASE;
+static const unsigned TYPE_SIZE = 0x7EC, WT_USED = 0x18, WT_ITEM = 0x5C;
+static const unsigned R_NAME = 0x00, R_SETS = 0x18, R_TEAM_SIZE = 0xD0, R_SET_SIZE = 0x10; // in a rank
+static const unsigned S_CHANCE = 0x00, S_MELEE = 0x04, S_FIREARM = 0x08;                   // in a set
+static const int      SETS = 12, TEAMS = 8;
 static const unsigned WEAPON_RVA    = 0x00B800B0 - BASE; // cdecl(name), weapon type or null
 static const unsigned ADD_RVA       = 0x006018C0 - BASE; // thiscall(what he carries, weapon type, ammo, take it in the hand, 0)
 
@@ -276,6 +283,7 @@ void SetFollowerLimit(int limit)
 }
 
 static void Arm(void* human, const char* name);
+static void FixRank(unsigned char* person, const char* name);
 
 void CallHomie(int index)
 {
@@ -300,6 +308,9 @@ void CallHomie(int index)
     const bool again = Alive(body); // still walking away
     if (!again) {
         Log("homie %s: creating, state %d%s", name, before, locked ? ", not unlocked" : ""); // first, in case it crashes
+        const int count = At<int>(homie, H_COUNT);
+        void** people = &At<void*>(homie, H_PEOPLE);
+        if (count > 0 && people[0]) FixRank((unsigned char*)people[0], name);
         body = Create(player, homie);
     }
     // The states are saved. With this one the phone does not offer him afterwards.
@@ -316,20 +327,63 @@ void CallHomie(int index)
 static std::string Carries(void* human);
 static bool IsBrute(unsigned char* person);
 
-// Right after they are made, while they still have their own team: the tables go by it.
+static const char* RankName(unsigned char* person)
+{
+    void* rank = At<void*>(person, C_RANK);
+    const char* name = rank ? At<const char*>(rank, R_NAME) : nullptr;
+    return name ? name : "?";
+}
+
+// Somebody whose rank is missing in the tables has the first one, that of Killbane, and behaves like him:
+// does not follow. Jenny is such a case. Before they are made, the game takes their health from it too.
+static void FixRank(unsigned char* person, const char* name)
+{
+    if (_stricmp(RankName(person), "Killbane") != 0 || _strnicmp(name, "npc_Killbane", 12) == 0) return;
+    void* rank = Call<void*>(FIND_RANK_RVA, "Homie - Shaundi");
+    if (!rank || !At<const char*>(rank, R_NAME) || _stricmp(At<const char*>(rank, R_NAME), "Homie - Shaundi") != 0) return;
+    At<void*>(person, C_RANK) = rank;
+    Log("%s: had the rank of Killbane, now %s", name, RankName(person));
+}
+
+static void* TypeByNumber(int number)
+{
+    unsigned char* types = At<unsigned char*>(g_base, WEAPONS_RVA);
+    if (!types || number < 0 || number >= 0xFF || number >= At<int>(g_base, TYPE_COUNT_RVA)) return nullptr;
+    unsigned char* type = types + number * TYPE_SIZE;
+    return (type[WT_USED] & 4) && At<void*>(type, WT_ITEM) ? type : nullptr;
+}
+
+// One of the sets of a team, by chance. Null: none there, or one without a weapon.
+static void* PickWeapon(void* rank, int team)
+{
+    if (!rank || team < 0 || team >= TEAMS) return nullptr;
+    unsigned char* sets = (unsigned char*)rank + R_SETS + team * R_TEAM_SIZE;
+    int total = 0;
+    for (int i = 0; i < SETS; ++i) total += sets[i * R_SET_SIZE + S_CHANCE];
+    if (total == 0) return nullptr;
+    int roll = rand() % total;
+    for (int i = 0; i < SETS; ++i) {
+        unsigned char* set = sets + i * R_SET_SIZE;
+        roll -= set[S_CHANCE];
+        if (roll >= 0) continue;
+        void* gun = TypeByNumber(At<int>(set, S_FIREARM));
+        return gun ? gun : TypeByNumber(At<int>(set, S_MELEE));
+    }
+    return nullptr;
+}
+
 static void Arm(void* human, const char* name)
 {
     unsigned char* person = At<unsigned char*>(human, P_PERSON);
     if (!person || Carries(human) != "nothing") return;
-    ((void (__thiscall*)(void*, int))(g_base + ARM_RVA))(human, 0);
-    std::string now = Carries(human);
+    void* rank = At<void*>(person, C_RANK);
+    void* type = PickWeapon(rank, person[C_TEAM]);
+    if (!type) type = PickWeapon(rank, SAINTS);
+    const bool ours = !type;
     // Most passers-by get nothing, and without a weapon they cannot fight. Brutes do not need one.
-    void* pistol = now == "nothing" && !IsBrute(person) ? Call<void*>(WEAPON_RVA, "Pistol-Gang") : nullptr;
-    if (pistol) {
-        ((void (__thiscall*)(void*, void*, int, int, int))(g_base + ADD_RVA))((char*)human + P_CARRIES, pistol, 5000, 0, 0);
-        now = Carries(human) + " (from us)";
-    }
-    Log("%s: gets %s", name, now.c_str());
+    if (!type && !IsBrute(person)) type = Call<void*>(WEAPON_RVA, "Pistol-Gang");
+    if (type) ((void (__thiscall*)(void*, void*, int, int, int))(g_base + ADD_RVA))((char*)human + P_CARRIES, type, 5000, 0, 0);
+    Log("%s: rank %s, team %d, gets %s%s", name, RankName(person), person[C_TEAM], Carries(human).c_str(), type && ours ? " (from us)" : "");
 }
 
 // Somebody who is no homie.
@@ -342,6 +396,7 @@ static void* CreatePerson(unsigned char* player, int index, const float* place =
     At<void*>(record, H_PEOPLE) = person;
     At<int>(record, H_COUNT) = 1;
     Log("person %s: creating", At<const char*>(person, C_NAME)); // first, in case it crashes
+    FixRank(person, At<const char*>(person, C_NAME));
     void* body = Create(player, record, place);
     if (!body) return nullptr;
     At<unsigned char>(body, P_BITS) &= (unsigned char)~IS_HOMIE;

@@ -111,8 +111,8 @@ static const Probe PROBES[] = {
     { 0x006F6A46, CALL, 0x009BF1E0, ARMORY }, // add ammo
     { 0x00625073, CALL, 0x005FD4F0, ARMORY }, // grenades in a slot
     { 0x005ED314, STORE_AL, 0x012F0B44, ARMORY }, // new weapons go to the crib
-    { 0x00B823F0, LOAD_EAX, 0x05CE227C, ARMORY }, // weapon types
-    { 0x00B823B4, LOAD_EAX, 0x05CE2280, ARMORY }, // number of them
+    { 0x00B823F0, LOAD_EAX, 0x05CE227C, ARMORY | HOMIES }, // weapon types
+    { 0x00B823B4, LOAD_EAX, 0x05CE2280, ARMORY | HOMIES }, // number of them
     { 0x006F9DB4, CALL, 0x00A9E9F0, DRIVING }, // repair vehicle
     { 0x00A637F7, CALL, 0x00A86930, SPAWNING }, // hide vehicle
     { 0x006F977E, CALL, 0x00852800, SPAWNING }, // mark object
@@ -195,7 +195,7 @@ static const Probe PROBES[] = {
     { 0x005A1DE9, CALL, 0x005CDBC0, BODY }, // effect: play
     { 0x005A1E9E, CALL, 0x005CE830, BODY }, // effect: stop
     { 0x006F6A64, CALL, 0x006018C0, BODY | HOMIES }, // gets a weapon
-    { 0x009D6E7A, CALL, 0x009D2A90, HOMIES }, // gets the weapons of his rank and team
+    { 0x004F1ABC, CALL, 0x00BE89B0, HOMIES }, // rank by name
     { 0x009CF638, CALL, 0x00600FE0, BODY }, // loses a weapon
     { 0x005E743A, CALL, 0x005E4580, BODY }, // the avatar's shockwave
     { 0x005E6BB1, CALL, 0x0096EE90, BODY }, // hurts a person
