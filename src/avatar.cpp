@@ -91,6 +91,13 @@ static const unsigned THROW_RVA  = 0x00DB7A00 - BASE; // cdecl(archive): waits u
 static const unsigned UNLOAD_RVA = 0x00DB3D10 - BASE; // cdecl(archive): one user less
 static const unsigned PLAYER_RVA = 0x05A3637C - BASE; // pointer
 static const unsigned MAIN_THREAD_RVA = 0x04732114 - BASE;
+// The sword, its flames and what it fires take their models from the archive of the mission that runs.
+static const unsigned MISSION_ARCHIVE_RVA = 0x006CDF70 - BASE; // cdecl(), null without a mission
+static const unsigned MISSION_RVA = 0x048CFA00 - BASE;         // the mission that runs, pointer
+static const unsigned UNLOAD_MODEL_RVA = 0x00853760 - BASE;    // cdecl(object): at once, and one user of its archive less
+static const unsigned T_INFO = 0x58, INFO_MESH = 0x08, INFO_ARCHIVE = 0x18, INFO_FLAGS = 0x24; // of a weapon type: how the thing looks
+static const unsigned O_ARCHIVE = 0x7C, O_MODEL = 0xE4;
+static const int      EFFECT_ARCHIVE = 4; // in an effect to be played
 static const unsigned D_MESH = 0x08, D_MODEL = 0xD8; // definition
 static const unsigned P_DEFINITION = 0xF4, P_STANCE = 0xCC8, P_MOVE_BITS = 0x15C5, P_CARRIES = 0x1B78;
 static const int      AVATAR_STANCE = 0x10, MOVE_STANCE = 0x0C; // the second while it attacks, with bit 4
@@ -188,14 +195,22 @@ static void GiveSword(unsigned char* player)
     unsigned long long& slot = SlotOf(player);
     g_kept = slot;
     slot = 0; // otherwise the game deletes what is in it
+    // In the mission it would be that archive anyway. The sword keeps it, its type does not.
+    void* info = At<void*>(type, T_INFO);
+    void* const usual = info ? At<void*>(info, INFO_ARCHIVE) : nullptr;
+    if (info && !usual) At<void*>(info, INFO_ARCHIVE) = g_archive;
     const unsigned char toCrib = g_base[TO_CRIB_RVA];
     g_base[TO_CRIB_RVA] = 0;
     ((void (__thiscall*)(void*, void*, int, int, int))(g_base + ADD_RVA))(player + P_CARRIES, type, 1, 1, 0);
     g_base[TO_CRIB_RVA] = toCrib;
+    if (info && !usual) At<void*>(info, INFO_ARCHIVE) = nullptr;
     if (!slot) { slot = g_kept; g_kept = 0; Log("bahamut: the game did not give the sword"); return; }
     g_sword = slot;
     g_owner = At<unsigned long long>(player, O_HANDLE);
     Log("bahamut: sword in slot %d, class %d, melee damage %.0f, his own weapon there: %s", g_slot, At<int>(type, T_CLASS), At<float>(type, T_MELEE), g_kept ? "kept" : "none");
+    const void* weapon = ObjectFromHandle((const unsigned*)&g_sword);
+    Log("bahamut: sword looks like \"%s\", flags %08X, its archive %p, now %p, ours %p", info && At<const char*>(info, INFO_MESH) ? At<const char*>(info, INFO_MESH) : "?",
+        info ? At<unsigned>(info, INFO_FLAGS) : 0, usual, weapon ? At<void*>(weapon, O_ARCHIVE) : nullptr, g_archive);
 }
 
 static void TakeSword()
@@ -228,8 +243,9 @@ static void KeepSword(unsigned char* player)
     if (!g_sword || checked == g_sword || GetTickCount64() - g_turned < 1000) return;
     checked = g_sword;
     const bool inHand = At<unsigned long long>(player, P_CARRIES + IN_HAND) == g_sword, inSlot = SlotOf(player) == g_sword;
+    const void* weapon = ObjectFromHandle((const unsigned*)&g_sword);
     if (inSlot && !inHand) Equip(player, g_slot);
-    Log("bahamut: sword in the slot: %s, in his hand: %s%s", inSlot ? "yes" : "no", inHand ? "yes" : "no",
+    Log("bahamut: sword has %s model; in the slot: %s, in his hand: %s%s", weapon && At<void*>(weapon, O_MODEL) ? "a" : "NO", inSlot ? "yes" : "no", inHand ? "yes" : "no",
         inHand || !inSlot ? "" : At<unsigned long long>(player, P_CARRIES + IN_HAND) == g_sword ? ", now it is" : ", and he does not take it");
 }
 
@@ -304,7 +320,9 @@ static bool LoadMission()
 // Inside the game's load, which would otherwise wait for us for ever (test 37).
 static void GiveUpMission(const char* why)
 {
-    TakeSword(); // its model is in there
+    if (g_sword) // its model is in there, and it is one more user
+        if (void* weapon = ObjectFromHandle((const unsigned*)&g_sword)) Call<void>(UNLOAD_MODEL_RVA, weapon);
+    TakeSword();
     void* archive = g_archive;
     g_archive = nullptr;
     Log("bahamut: archive %s given back, %s: state %d, %d users", MISSION, why, Call<int>(STATE_RVA, archive), At<short>(archive, 0));
@@ -327,6 +345,14 @@ static unsigned __cdecl PumpDetour(int one, int other)
     return g_originalPump(one, other);
 }
 
+// Without a mission, what belongs to his is in the archive we loaded.
+static void* (__cdecl* g_originalMissionArchive)() = nullptr;
+static void* __cdecl MissionArchiveDetour()
+{
+    void* archive = g_originalMissionArchive();
+    return archive || !g_on ? archive : g_archive;
+}
+
 static MH_STATUS Hook(unsigned rva, void* detour, void** original)
 {
     const MH_STATUS s = MH_CreateHook(g_base + rva, detour, original);
@@ -341,6 +367,8 @@ void StartAvatar(unsigned char* exeBase)
     if (s == MH_OK) s = Hook(PUMP_RVA, (void*)&PumpDetour, (void**)&g_originalPump);
     Log("bahamut: hooks for a load: %s", MH_StatusToString(s));
     g_hooked = s == MH_OK;
+    s = Hook(MISSION_ARCHIVE_RVA, (void*)&MissionArchiveDetour, (void**)&g_originalMissionArchive);
+    Log("bahamut: archive hook: %s", MH_StatusToString(s));
 }
 
 static bool MissionLoaded() { return g_archive && Call<int>(STATE_RVA, g_archive) == IN_MEMORY; }
@@ -486,7 +514,7 @@ template <class F> static void Reach(unsigned char* player, bool fire, F inside)
     }
 }
 
-// The effect belongs to the sword. Without it, it is played here.
+// The effect belongs to the sword. Without it, or in a mission that is not his, it is played here.
 static void StartFlames(unsigned char* player)
 {
     alignas(16) float place[4] = {};
@@ -494,10 +522,11 @@ static void StartFlames(unsigned char* player)
     for (int i = 0; i < 3; ++i) place[i] += At<float>(player, O_AHEAD + i * 4);
     const int number = Call<int>(EFFECT_FIND_RVA, "VFX_Avatar_FlameBreath");
     Log("bahamut: flames are effect %d, %.1f m above his feet", number, place[1] - At<float>(player, O_PLACE + 4));
-    if (number == -1 || g_sword) return; // the game plays it with the sword in his hand
+    if (number == -1 || (g_sword && !At<void*>(g_base, MISSION_RVA))) return; // the game plays it with the sword in his hand
     alignas(16) static unsigned char effect[0x200];
     memset(effect, 0, sizeof(effect));
     ((void* (__thiscall*)(void*, int, const float*, const void*))(g_base + EFFECT_INIT_RVA))(effect, number, place, player + O_MATRIX);
+    At<void*>(effect, EFFECT_ARCHIVE) = g_archive;
     StopFlames();
     g_flames = Call<unsigned long long>(EFFECT_PLAY_RVA, (void*)effect);
 }
