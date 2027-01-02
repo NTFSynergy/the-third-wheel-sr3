@@ -51,6 +51,19 @@ static const unsigned TYPES_RVA = 0x061EE7E0 - BASE, O_TYPE = 0x34, T_FLAGS = 0x
 static const unsigned C_WOMAN = 0x18, C_TEAM = 0x24, C_FLAGS = 0x48, IS_BRUTE = 0x01, R_LEVEL = 0x08; // person
 static const unsigned D_BUILD = 0x1C;  // definition
 static const unsigned P_AI = 0x500, P_AI_FLAG = 0x504, P_BODY_KIND = 0x1C8; // human
+// Tried in the game, every one twice: they appear but do not follow, most of them brutes.
+static const char* const STAY[] = {
+    "npc_Brute", "npc_Brute_flamethrower", "npc_Brute_minigun", "npc_Brute_space", "npc_hos_Brutella", "npc_target_4A",
+    "npc_zombie_brute", "npc_zombie_Civ_brute", "npc_Killbane", "npc_Killbane_blk_nomask", "npc_Killbane_flamboyant",
+    "npc_Killbane_nomask", "npc_Killbane_scifi", "npc_Killbane_wrestling", "npc_Matt_Miller_Avatar", "npc_Saints_Avatar",
+    "npc_kwilanna", "npc_ped_genki", "npc_ped_youngfemalt05_fw_h",
+};
+static bool Stays(const char* name)
+{
+    for (const char* one : STAY) if (_stricmp(one, name) == 0) return true;
+    return false;
+}
+
 static const unsigned char SAINTS = 0;  // team, as the game gives homies
 
 template <class T> static T& At(void* p, unsigned offset) { return *(T*)((char*)p + offset); }
@@ -65,7 +78,7 @@ static std::vector<bool> g_locked;  // called by us though not unlocked; index a
 static int  g_wantedLimit = 0;      // 0 = the game's
 static bool g_loaded = false;
 
-namespace { struct Guard { unsigned handle[2]; ULONGLONG since; bool told; }; }
+namespace { struct Guard { unsigned handle[2]; ULONGLONG since; bool told; void* held; }; }
 static std::vector<Guard> g_guards; // people created here who are not homies
 
 std::vector<Homie> ReadHomies() { std::lock_guard<std::mutex> guard(g_lock); return g_homies; }
@@ -141,17 +154,19 @@ static void Load()
     }
     std::vector<std::string> names;
     std::string line;
-    int incomplete = 0;
+    int incomplete = 0, left = 0;
     for (int i = 0; i < people; ++i) {
         unsigned char* p = PersonAt(i);
         const char* name = At<const char*>(p, C_NAME);
         const bool good = name && Complete(p);
         incomplete += !good;
-        names.push_back(good ? std::string(name, strnlen(name, 64)) : std::string());
-        line += " " + (good ? names.back() : std::to_string(i) + "?");
+        const bool stays = good && Stays(name);
+        left += stays;
+        names.push_back(good && !stays ? std::string(name, strnlen(name, 64)) : std::string());
+        line += " " + (stays ? std::string(name) + "(left out)" : good ? names.back() : std::to_string(i) + "?");
         if (line.size() > 150 || i == people - 1) { if (DetailedLog()) Log("people:%s", line.c_str()); line.clear(); }
     }
-    Log("homies: %d, people: %d, %d of them not complete", (int)homies.size(), people, incomplete);
+    Log("homies: %d, people: %d, %d of them not complete, %d do not follow", (int)homies.size(), people, incomplete, left);
     g_locked.assign(homies.size(), false);
     std::lock_guard<std::mutex> guard(g_lock);
     g_homies.swap(homies);
@@ -308,7 +323,7 @@ void SpawnGuard(int index)
         Release(body);
         return;
     }
-    g_guards.push_back({ { At<unsigned>(body, O_HANDLE), At<unsigned>(body, O_HANDLE + 4) }, GetTickCount64(), false });
+    g_guards.push_back({ { At<unsigned>(body, O_HANDLE), At<unsigned>(body, O_HANDLE + 4) }, GetTickCount64(), false, nullptr });
     Log("person %s: follows", name);
 }
 
@@ -357,10 +372,12 @@ static const char* WeaponName(void* weapon)
     return name ? name : "nothing";
 }
 
-static const char* InHand(void* human)
+static void* Held(void* human)
 {
-    return WeaponName(((void* (__thiscall*)(void*, int))(g_base + IN_HAND_RVA))((char*)human + P_CARRIES, 0));
+    return ((void* (__thiscall*)(void*, int))(g_base + IN_HAND_RVA))((char*)human + P_CARRIES, 0);
 }
+
+static const char* InHand(void* human) { return WeaponName(Held(human)); }
 
 static std::string Carries(void* human)
 {
@@ -404,7 +421,7 @@ const char* TestPerson(int index, const float (&at)[3], unsigned (&handle)[2])
         RemovePerson(handle);
         return "cannot join";
     }
-    g_guards.push_back({ { handle[0], handle[1] }, GetTickCount64(), true }); // "Send everybody home" finds them
+    g_guards.push_back({ { handle[0], handle[1] }, GetTickCount64(), true, nullptr }); // "Send everybody home" finds them
     return nullptr;
 }
 
@@ -465,7 +482,14 @@ void UpdateHomies(bool coop)
         if (Alive(ObjectFromHandle(g_guards[i].handle))) ++i;
         else g_guards.erase(g_guards.begin() + i);
     for (Guard& g : g_guards)
-        if (!g.told && GetTickCount64() - g.since > 3000) { g.told = true; TellWeapon(ObjectFromHandle(g.handle)); }
+        if (!g.told && GetTickCount64() - g.since > 3000) {
+            g.told = true;
+            TellWeapon(ObjectFromHandle(g.handle));
+            g.held = Held(ObjectFromHandle(g.handle));
+        } else if (g.told && DetailedLog() && Held(ObjectFromHandle(g.handle)) != g.held) { // does the game arm them in a fight?
+            g.held = Held(ObjectFromHandle(g.handle));
+            TellWeapon(ObjectFromHandle(g.handle));
+        }
     static ULONGLONG last = 0;
     if (GetTickCount64() - last < 250) return;
     last = GetTickCount64();
